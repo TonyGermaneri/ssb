@@ -93,6 +93,12 @@ export interface Ring {
 
 /** how long a clip the garden asks for, s */
 export const CLIP_SECONDS = 4
+/** CLIP's range, seconds (Stable Audio 3 in a browser tab makes up to 30 s; each model caps it at its own) */
+export const CLIP_MIN = 1
+export const CLIP_MAX = 30
+/** a garden's clip length, within CLIP's range */
+export const clipSecondsOf = (g: Pick<Garden, 'clipSeconds'> | null | undefined) =>
+  Math.min(CLIP_MAX, Math.max(CLIP_MIN, Number(g?.clipSeconds) || CLIP_SECONDS))
 
 export interface GardenTake {
   /** the board sound the clip is */
@@ -128,6 +134,8 @@ export interface Garden {
   rings: Ring[]
   /** passes of the clip before the next one is stitched in */
   loops: number
+  /** CLIP: how long a clip to make, seconds (the model's own maximum caps it) */
+  clipSeconds: number
   /** the crossfade at the stitch, seconds (up to FADE_MAX: a long one overlaps several loops of the old clip and the new) */
   fade: number
   /** loops the swaps are pushed back by, so VCOs with the same LOOPS don't all swap together */
@@ -249,6 +257,7 @@ export function defaultGarden(): Garden {
       newRing('texture', { k: 1, n: 4, drop: true }),
     ],
     loops: 4,
+    clipSeconds: CLIP_SECONDS,
     fade: 0.08,
     offset: 0,
     paused: false,
@@ -348,7 +357,7 @@ export function composeCaption(g: Garden, step: number): Caption {
   }
   const byKind = (k: RingKind) => g.rings.filter((r) => r.kind === k && words[r.id]).map((r) => words[r.id])
   const parts = [PHRASE.flatMap(byKind).join(' '), ...byKind('custom')].filter(Boolean)
-  return { prompt: parts.join(', '), seconds: CLIP_SECONDS, words }
+  return { prompt: parts.join(', '), seconds: clipSecondsOf(g), words }
 }
 
 /** the clip's seed: the same caption makes the same clip (a garden that comes round sounds as it did) */

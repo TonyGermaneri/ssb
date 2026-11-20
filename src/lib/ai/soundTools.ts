@@ -170,7 +170,7 @@ export const VCO_SUNG_SECONDS = 10
  */
 export async function promptSlotWave(
   board: Board, agent: SoundAgent, slot: number, prompt: string, signal?: AbortSignal,
-  opts: { lyrics?: string; model?: string; negative?: string } = {},
+  opts: { lyrics?: string; model?: string; negative?: string; seconds?: number } = {},
 ): Promise<MadeSound> {
   const text = prompt.trim()
   if (!text) throw new Error('say what the wave should be')
@@ -180,7 +180,7 @@ export async function promptSlotWave(
   const made = await makeSound(
     board,
     agent,
-    { prompt: text, seconds: sung ? VCO_SUNG_SECONDS : VCO_PROMPT_SECONDS, tags: 'vco', ...(model ? { model } : {}), ...(negative ? { negative_prompt: negative } : {}), ...(sung ? { lyrics } : {}) },
+    { prompt: text, seconds: sung ? Math.max(opts.seconds ?? 0, VCO_SUNG_SECONDS) : (opts.seconds ?? VCO_PROMPT_SECONDS), tags: 'vco', ...(model ? { model } : {}), ...(negative ? { negative_prompt: negative } : {}), ...(sung ? { lyrics } : {}) },
     signal,
     { requireDownloaded: true },
   )

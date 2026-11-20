@@ -12,7 +12,7 @@ import { VCO_SUNG_SECONDS } from '../lib/ai/soundTools'
 import { errorMessage } from '../lib/ai/types'
 import { sketchAsync } from '../lib/analysis'
 import {
-  captionSeed, CLIP_SECONDS, DEFAULT_GARDEN_MODEL, FADE_MAX, gardenTick, MIN_SWAP_S, padMoveDelay, padTarget, migrateGarden, planNext, pushTake, takesToDrop, TAKES_KEPT, type Garden, type GardenTake,
+  captionSeed, clipSecondsOf, DEFAULT_GARDEN_MODEL, FADE_MAX, gardenTick, MIN_SWAP_S, padMoveDelay, padTarget, migrateGarden, planNext, pushTake, takesToDrop, TAKES_KEPT, type Garden, type GardenTake,
 } from '../lib/garden/garden'
 import { addTags, isTake, removeTags, TAKE_TAG } from '../lib/tags'
 import { padControl, type PadControl, type PadId } from '../lib/play/padControl'
@@ -587,12 +587,12 @@ export const useGarden = defineStore('garden', () => {
     note('')
     if (sketch) {
       const rate = 44100
-      const snd = await board.addAgentSound(await sketchAsync(sent, CLIP_SECONDS, rate), rate, { name: takeName(sent), tags: ['sketch', 'vco'], rootNote: 60, fine: 0 })
+      const snd = await board.addAgentSound(await sketchAsync(sent, clipSecondsOf(g), rate), rate, { name: takeName(sent), tags: ['sketch', 'vco'], rootNote: 60, fine: 0 })
       board.assignSlot(i, snd.id)
-      return { sent, lyrics, model: 'SKETCH', name: snd.settings.name, seconds: CLIP_SECONDS, tune: '' }
+      return { sent, lyrics, model: 'SKETCH', name: snd.settings.name, seconds: clipSecondsOf(g), tune: '' }
     }
     const negative = negativeFor(g?.negative ?? '', sings ? `${sent}, singing` : sent) || undefined
-    const made = await ai.promptSlotWave(i, sent, signal, { model: id, negative, ...(lyrics ? { lyrics } : {}) })
+    const made = await ai.promptSlotWave(i, sent, signal, { model: id, negative, seconds: clipSecondsOf(g), ...(lyrics ? { lyrics } : {}) })
     return { sent, lyrics, model: made.model.label, name: made.name, seconds: made.seconds, tune: made.pitch?.steady ? `in tune at ${made.pitch.name}` : '' }
   }
 

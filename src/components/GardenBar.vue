@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import { useGarden } from '../stores/garden'
-import { FADE_MAX, OFFSET_MAX } from '../lib/garden/garden'
+import { CLIP_MAX, CLIP_MIN, CLIP_SECONDS, clipSecondsOf, FADE_MAX, OFFSET_MAX } from '../lib/garden/garden'
 import type { PatchSlot } from '../types'
 import Knob from './Knob.vue'
 import VcoMenu from './VcoMenu.vue'
@@ -18,6 +18,8 @@ const props = defineProps<{ x: PatchSlot; slot: number; play?: boolean; compact?
 const garden = useGarden()
 const g = () => garden.gardenOf(props.slot)
 
+// CLIP: how long a clip the model makes (its wave prompt's and its garden's), to a tenth of a second
+const clip = computed({ get: () => clipSecondsOf(props.x.garden), set: (v: number) => { const x = g(); if (x) x.clipSeconds = Math.round(v * 10) / 10 } })
 const loops = computed({ get: () => props.x.garden?.loops ?? 4, set: (v: number) => { const x = g(); if (x) x.loops = Math.round(v) } })
 const offset = computed({ get: () => props.x.garden?.offset ?? 0, set: (v: number) => { const x = g(); if (x) x.offset = Math.round(v * 4) / 4 } })
 const fade = computed({ get: () => props.x.garden?.fade ?? 0.08, set: (v: number) => { const x = g(); if (x) x.fade = v } })
@@ -75,6 +77,7 @@ function togglePause() {
 }
 
 const fmtLoops = (v: number) => `LOOP ${Math.round(v)}×`
+const fmtClip = (v: number) => `CLIP ${v < 10 ? v.toFixed(1) : Math.round(v)}s`
 const fmtOffset = (v: number) => `OFS +${Number.isInteger(v) ? v : v.toFixed(2)}`
 const fmtFade = (v: number) => `XF ${v < 1 ? `${Math.round(v * 1000)}ms` : `${v.toFixed(1)}s`}`
 </script>
@@ -124,6 +127,17 @@ const fmtFade = (v: number) => `XF ${v < 1 ? `${Math.round(v * 1000)}ms` : `${v.
       :default="4"
       :size="16"
       :format="fmtLoops"
+    />
+    <Knob
+      v-model="clip"
+      class="mini"
+      label="CLIP — how long a clip the sound model makes, for this VCO's wave prompt and its garden (each model caps it at its own longest: Stable Audio 3 in a browser tab, 30 s)"
+      :min="CLIP_MIN"
+      :max="CLIP_MAX"
+      curve="log"
+      :default="CLIP_SECONDS"
+      :size="16"
+      :format="fmtClip"
     />
     </template>
     <button class="pause nav" :disabled="!canBack" :title="navTitle(-1)" @click="garden.stepTake(slot, -1)">
