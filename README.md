@@ -342,7 +342,7 @@ own words, with HOLD on and middle C held — and SSB opens playing it. **SKIP I
 `?intro` in the URL shows it again.
 
 In a **browser tab** two models run, in the page: **Stable Audio 3 Small Music** (the default there) and MusicGen Small.
-Stable Audio 3 Small Music runs in its browser form: a 4-bit ONNX export
+Stable Audio 3 Small Music (Powered by Stability AI: the Stability AI Community License) runs in its browser form: a 4-bit ONNX export
 ([lsb/stable-audio-3-small-music-onnx](https://huggingface.co/lsb/stable-audio-3-small-music-onnx), 640 MB, pinned to a
 revision) on ONNX Runtime Web, on the GPU through WebGPU where the browser has it (10 s of stereo in about 2 s on an
 M-series Mac), else on one CPU core (3 s in about 20 s). Same id as the app's, so a VCO's ☰ choice and its garden carry
@@ -389,6 +389,15 @@ Contract tests against the real APIs: `SSB_AI_LIVE=1 npx vitest run src/lib/ai/p
 
 ### Prompt garden
 
+**Grow from** (in a VCO's **☰**) says what each new clip is made from: **WORDS** (the rings' words, as ever) or the
+clip playing, with the words still steering — **VARY** regenerates it with a **STRENGTH** of it let go (low keeps its
+rhythm and shape, high leaves little of it), **INPAINT** makes its **FROM–TO** stretch anew and keeps the rest exactly,
+**CONTINUE** makes what comes after it, **CLIP** long (a quiet tail is left off first: a fade to silence leaves nothing
+to continue). These are Stable Audio 3's audio-to-audio and inpainting, so they need it in a browser tab: there it runs
+the model's **SAME-S encoder** too, an 8-bit ONNX export of Stability's weights (61 MB, `public/models/sa3/`, fetched the
+first time one of them is used and kept in the browser's cache). The app and the plugin make clips with audio.cpp,
+which takes no audio in: there they grow from words.
+
 **GROW** in the rack's header (beside MPE and PLAY) gets a whole set going in one press: every VCO with a sound starts
 growing, and each empty one first gets a prompt of its own — a random idea (*dreamy marimba, through old tape*) that the
 word model writes out as a fuller caption, so it's different each press — a clip from it (from the sound model picked
@@ -398,7 +407,7 @@ Each VCO can regrow its own sample while it plays. Its bar (its tab's, or its co
 **OFFSET** and **LOOPS** knobs (in PLAY, its **VOL** too), then **◀ GROW ☰ ▶**: **GROW** — the automation icon — turns
 growth on (green; while a clip is being made it fills as its progress bar), **◀ ▶** step back and forth through the
 clips it has grown (stitched in at once), and **☰** holds the models: the **Sound model** (pick, download, delete; a Hugging Face token for a gated
-one), the words to **AVOID** (the negative prompt), and the **Word model**. After them **↻** (in PLAY, while it grows: the clip ready goes in at once, or a new one is made now), **⏸**,
+one), the words to **AVOID** (the negative prompt), **Grow from** (below), and the **Word model**. After them **↻** (in PLAY, while it grows: the clip ready goes in at once, or a new one is made now), **⏸**,
 which pauses its growth (the clip playing loops on), and **💾**, which saves the clip playing into the samples (tagged
 `generated`).
 

@@ -51,6 +51,26 @@ export interface SoundRequest {
   seed?: number
   /** words to sing (a model that sings: SoundModelInfo.lyrics); others ignore them */
   lyrics?: string
+  /** a clip to make it from, not only words (canGrowFrom: Stable Audio 3 in a browser tab); others ignore it */
+  from?: SoundFrom
+}
+
+/**
+ * A clip from another (Stable Audio 3's audio-to-audio and inpainting, lib/ai/sa3.ts): stereo at 44.1 kHz.
+ *   vary      the clip, regenerated with `strength` of it let go (0.05: nearly itself .. 0.95: hardly any of it left)
+ *   inpaint   the stretch `start`..`end` (fractions of it) made anew, the rest of it kept
+ *   continue  `seconds` more made to follow it (the answer is only the new part)
+ */
+export type SoundFrom =
+  | { mode: 'vary'; left: Float32Array; right: Float32Array; strength: number }
+  | { mode: 'inpaint'; left: Float32Array; right: Float32Array; start: number; end: number }
+  | { mode: 'continue'; left: Float32Array; right: Float32Array; seconds: number }
+
+/** `m` can make a clip from another here: Stable Audio 3 in its browser form, in a browser tab (audio.cpp can't) */
+export const canGrowFrom = (m: SoundModelInfo | null | undefined): boolean => {
+  if (!m || inNative()) return false
+  const here = hereForm(m)
+  return !!here.page && here.engine === 'sa3'
 }
 
 export interface SoundClip {

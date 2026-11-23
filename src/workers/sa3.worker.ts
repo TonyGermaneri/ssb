@@ -7,13 +7,14 @@
  */
 import type * as Ort from 'onnxruntime-web'
 import { PreTrainedTokenizer } from '@huggingface/transformers'
-import { sa3Generate, SA3_DIM, SA3_RATE, SA3_TOKENS, type Sa3Graphs } from '../lib/ai/sa3'
+import { sa3Encode, sa3Generate, SA3_DIM, SA3_PER_LATENT, SA3_RATE, SA3_TOKENS, type Sa3From, type Sa3Graphs } from '../lib/ai/sa3'
+import type { SoundFrom } from '../lib/ai/soundHost'
 
 export type Sa3Job =
   /** ort: the WebGPU build's binaries, and the plain WebAssembly build's (the CPU path: the only one with the 4-bit
    *  embedding op, GatherBlockQuantized, on the CPU) */
-  | { op: 'init'; id: number; base: string; cache: string; ort: { gpu: { mjs: string; wasm: string }; cpu: { mjs: string; wasm: string } }; gpu: boolean }
-  | { op: 'generate'; id: number; prompt: string; seconds: number; steps: number; seed: number }
+  | { op: 'init'; id: number; base: string; cache: string; ort: { gpu: { mjs: string; wasm: string }; cpu: { mjs: string; wasm: string } }; gpu: boolean; encoder?: string }
+  | { op: 'generate'; id: number; prompt: string; seconds: number; steps: number; seed: number; from?: SoundFrom }
 export type Sa3Reply =
   | { id: number; op: 'ready'; device: 'webgpu' | 'wasm' }
   | { id: number; op: 'progress'; done: number; of: number }
@@ -23,6 +24,10 @@ export type Sa3Reply =
 const post = (r: Sa3Reply, transfer: Transferable[] = []) => (self as unknown as Worker).postMessage(r, transfer)
 let graphs: Sa3Graphs | null = null
 let encode: ((s: string) => number[]) | null = null
+/** the SAME-S encoder (vary / inpaint / continue): loaded the first time a clip is made from another */
+let encoderAt: { url: string; cache: string } | null = null
+let encoderRun: ((audio: Float32Array, samples: number) => Promise<Float32Array>) | null = null
+let makeEncoder: (() => Promise<void>) | null = null
 
 /** a file of the bundle: from the cache the page filled, else the Hub */
 async function file(base: string, cacheName: string, path: string): Promise<Uint8Array> {
@@ -68,6 +73,25 @@ async function init(job: Extract<Sa3Job, { op: 'init' }>): Promise<'webgpu' | 'w
   const tok = new PreTrainedTokenizer(JSON.parse(new TextDecoder().decode(await f('tokenizer/tokenizer.json'))), JSON.parse(new TextDecoder().decode(await f('tokenizer/tokenizer_config.json'))))
   encode = (s) => tok.encode(s, { add_special_tokens: false })
   const T = ort.Tensor
+  // the encoder: its file (61 MB) fetched -- into the cache, as the rest -- and its session made only when first needed
+  encoderAt = job.encoder ? { url: job.encoder, cache: job.cache } : null
+  makeEncoder = async () => {
+    if (encoderRun) return
+    if (!encoderAt) throw new Error('this build has no Stable Audio 3 encoder: clips from words only')
+    const c = await caches.open(encoderAt.cache).catch(() => null)
+    let res = await c?.match(encoderAt.url)
+    if (!res) {
+      const got = await fetch(encoderAt.url)
+      if (!got.ok) throw new Error(`the encoder: ${got.status}`)
+      await c?.put(encoderAt.url, got.clone()).catch(() => {})
+      res = got
+    }
+    const s = await ort.InferenceSession.create(new Uint8Array(await res.arrayBuffer()), {
+      executionProviders: device === 'webgpu' ? ['webgpu', 'wasm'] : ['wasm'],
+      graphOptimizationLevel: 'all',
+    })
+    encoderRun = async (audio, n) => (await s.run({ audio: new T('float32', audio, [1, 2, n]) })).latents.data as Float32Array
+  }
   graphs = {
     text: async (ids, mask) => (await text.run({ input_ids: new T('int64', ids, [1, SA3_TOKENS]), attention_mask: new T('int64', mask, [1, SA3_TOKENS]) })).last_hidden_state.data as Float32Array,
     seconds: async (s) => (await seconds.run({ seconds: new T('float32', new Float32Array([s]), [1]) })).embedding.data as Float32Array,
@@ -83,6 +107,10 @@ async function init(job: Extract<Sa3Job, { op: 'init' }>): Promise<'webgpu' | 'w
         })
       ).out.data as Float32Array,
     decode: async (lat, L) => (await decoder.run({ latents: new T('float32', lat, [1, 256, L]) })).audio.data as Float32Array,
+    encode: async (audio, n) => {
+      await makeEncoder!()
+      return encoderRun!(audio, n)
+    },
   }
   return device
 }
@@ -113,16 +141,72 @@ function wavOf(l: Float32Array, r: Float32Array, sr: number): ArrayBuffer {
   return b
 }
 
+/** how loud a stretch is (rms) */
+function loudness(x: Float32Array, a: number, b: number) {
+  let s = 0
+  for (let i = a; i < b; i++) s += x[i] * x[i]
+  return Math.sqrt(s / Math.max(1, b - a))
+}
+/** the samples a clip sounds for: its quiet tail left off (a fade to silence leaves nothing to continue from) */
+function soundingLength(l: Float32Array, r: Float32Array) {
+  const win = 2048
+  let whole = 0
+  for (let i = 0; i < l.length; i++) whole += l[i] * l[i] + r[i] * r[i]
+  const floor = Math.sqrt(whole / Math.max(1, 2 * l.length)) * 0.1
+  let end = l.length
+  while (end > win * 4 && Math.max(loudness(l, end - win, end), loudness(r, end - win, end)) < floor) end -= win
+  return end
+}
+/** most of a clip a continuation listens to before it (seconds): enough for its rhythm and key, no more work */
+const CONTEXT_S = 8
+
+/**
+ * A clip from another (SoundFrom) as the pipeline takes it (Sa3From): encoded; for a continuation, its last
+ * CONTEXT_S seconds (its quiet tail left off) with new frames after them to fill. `skip`: samples of the answer that
+ * are the clip itself (a continuation's), left off what's sent back.
+ */
+async function fromClip(g: Sa3Graphs, f: SoundFrom): Promise<{ from: Sa3From; seconds: number; skip: number }> {
+  if (f.mode === 'continue') {
+    const end = soundingLength(f.left, f.right)
+    // (the context a whole number of frames, ending where the clip stops sounding: no padding inside what's kept)
+    const ctx = Math.max(1, Math.floor(Math.min(CONTEXT_S * SA3_RATE, end) / SA3_PER_LATENT))
+    const a = Math.max(0, end - ctx * SA3_PER_LATENT)
+    const enc = await sa3Encode(g, f.left.subarray(a, end), f.right.subarray(a, end))
+    const more = Math.ceil((f.seconds * SA3_RATE) / SA3_PER_LATENT)
+    const frames = ctx + more + ((ctx + more) % 2)
+    const latents = new Float32Array(256 * frames)
+    for (let c = 0; c < 256; c++) latents.set(enc.latents.subarray(c * enc.frames, c * enc.frames + ctx), c * frames)
+    const keep = new Float32Array(frames)
+    keep.fill(1, 0, ctx)
+    return { from: { mode: 'inpaint', latents, frames, keep }, seconds: (frames * SA3_PER_LATENT) / SA3_RATE, skip: end - a }
+  }
+  const enc = await sa3Encode(g, f.left, f.right)
+  const seconds = f.left.length / SA3_RATE
+  if (f.mode === 'vary') return { from: { mode: 'vary', latents: enc.latents, frames: enc.frames, strength: f.strength }, seconds, skip: 0 }
+  const keep = new Float32Array(enc.frames).fill(1)
+  const from = Math.max(0, Math.floor(Math.min(f.start, f.end) * (f.left.length / SA3_PER_LATENT)))
+  const to = Math.min(enc.frames, Math.max(from + 1, Math.ceil(Math.max(f.start, f.end) * (f.left.length / SA3_PER_LATENT))))
+  keep.fill(0, from, to)
+  return { from: { mode: 'inpaint', latents: enc.latents, frames: enc.frames, keep }, seconds, skip: 0 }
+}
+
 async function generate(job: Extract<Sa3Job, { op: 'generate' }>) {
   if (!graphs || !encode) throw new Error('Stable Audio 3 is not loaded')
   const t0 = performance.now()
-  const [l, r] = await sa3Generate(graphs, {
+  const made = job.from ? await fromClip(graphs, job.from) : null
+  const [l0, r0] = await sa3Generate(graphs, {
     ids: encode(job.prompt),
-    seconds: job.seconds,
+    seconds: made ? made.seconds : job.seconds,
     steps: job.steps,
     seed: job.seed,
+    from: made?.from,
     onStep: (done, of) => post({ id: job.id, op: 'progress', done, of }),
   })
+  // (a continuation answers only what it made: the clip it followed is left off, and the length asked for kept to)
+  const skip = made?.skip ?? 0
+  const keepLen = job.from?.mode === 'continue' ? Math.round(job.from.seconds * SA3_RATE) : l0.length
+  const l = l0.subarray(skip, skip + keepLen)
+  const r = r0.subarray(skip, skip + keepLen)
   const wav = wavOf(l, r, SA3_RATE)
   post({ id: job.id, op: 'audio', wav, rate: SA3_RATE, seconds: l.length / SA3_RATE, ms: performance.now() - t0, seed: job.seed }, [wav])
 }

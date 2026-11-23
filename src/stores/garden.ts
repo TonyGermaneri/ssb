@@ -6,13 +6,13 @@ import * as engine from '../audio/engine'
 import { boardTags, makeSound, soundAgentFrom } from '../lib/ai/soundTools'
 import { keepTabModels, restorable } from '../lib/ai/tabKeep'
 import { inNative } from '../native/bridge'
-import { canRunHere, hereForm } from '../lib/ai/soundHost'
+import { canGrowFrom, canRunHere, hereForm, type SoundFrom } from '../lib/ai/soundHost'
 import { soundModelFrom } from '../lib/ai/soundModels'
 import { VCO_SUNG_SECONDS } from '../lib/ai/soundTools'
 import { errorMessage } from '../lib/ai/types'
 import { sketchAsync } from '../lib/analysis'
 import {
-  captionSeed, clipSecondsOf, DEFAULT_GARDEN_MODEL, FADE_MAX, gardenTick, MIN_SWAP_S, padMoveDelay, padTarget, migrateGarden, planNext, pushTake, takesToDrop, TAKES_KEPT, type Garden, type GardenTake,
+  captionSeed, CLIP_MAX, clipSecondsOf, DEFAULT_GARDEN_MODEL, FADE_MAX, STRENGTH_MAX, STRENGTH_MIN, gardenTick, MIN_SWAP_S, padMoveDelay, padTarget, migrateGarden, planNext, pushTake, takesToDrop, TAKES_KEPT, type Garden, type GardenTake,
 } from '../lib/garden/garden'
 import { addTags, isTake, removeTags, TAKE_TAG } from '../lib/tags'
 import { padControl, type PadControl, type PadId } from '../lib/play/padControl'
@@ -201,6 +201,8 @@ export const useGarden = defineStore('garden', () => {
         soundId = snd.id
         run.note = `SKETCH · ${((performance.now() - started) / 1000).toFixed(1)} s`
       } else {
+        // GROW FROM: the clip playing, where the model can make a clip from another here (else the words alone)
+        const from = growFrom(slot, g, plan.seconds)
         const made = await makeSound(
           board,
           agent,
@@ -214,13 +216,14 @@ export const useGarden = defineStore('garden', () => {
             name: takeName(plan.prompt),
             tags: `garden, ${TAKE_TAG}`,
             ...tuneFor(slot),
+            ...(from ? { from } : {}),
             ...(sung ? { lyrics: await sungLyrics(board.selectedPatch?.slots.indexOf(slot) ?? -1, plan.prompt) } : {}),
           },
           ctl.signal,
           { requireDownloaded: true },
         )
         soundId = made.snd.id
-        run.note = `${made.model.label} · ${made.elapsed} s${retuneNote(made)}`
+        run.note = `${made.model.label}${from ? ` · ${fromNote(g)}` : sourceMissed(g)} · ${made.elapsed} s${retuneNote(made)}`
       }
       if (ctl.signal.aborted) return board.dropTakes([soundId])
       // how long it took, for the next one's estimate (a running average)
@@ -643,6 +646,53 @@ export const useGarden = defineStore('garden', () => {
     const c = Math.round(made.retuned * 100)
     return ` · AUTO ${c > 0 ? '+' : ''}${Math.abs(c) >= 100 ? `${(c / 100).toFixed(2)} st` : `${c}¢`} → ${made.pitch?.name ?? ''}`
   }
+
+  // ── GROW FROM (Garden.source): a new clip made from the one playing ──
+  /** the clip slot's layer plays, as GROW FROM sends it: stereo at 44.1 kHz, 30 s at most (null: no audio here) */
+  function playingClip(slot: PatchSlot): { left: Float32Array; right: Float32Array } | null {
+    const snd = board.byId(slot.layer.soundId)
+    const buf = snd ? engine.getBuffer(snd.audioId) : undefined
+    if (!buf || !buf.length) return null
+    const rate = 44100
+    const src = [buf.getChannelData(0), buf.getChannelData(buf.numberOfChannels > 1 ? 1 : 0)]
+    const k = buf.sampleRate / rate
+    const n = Math.min(Math.floor(buf.length / k), CLIP_MAX * rate)
+    const [left, right] = src.map((x) => {
+      if (k === 1) return x.slice(0, n)
+      const out = new Float32Array(n)
+      for (let j = 0; j < n; j++) {
+        const t = j * k
+        const i = Math.floor(t)
+        out[j] = x[i] + ((x[Math.min(i + 1, x.length - 1)] ?? 0) - x[i]) * (t - i)
+      }
+      return out
+    })
+    return { left, right }
+  }
+  /** what GROW FROM sends the model for slot's next clip (null: WORDS, or it can't here) */
+  function growFrom(slot: PatchSlot, g: Garden, seconds: number): SoundFrom | null {
+    const source = g.source ?? 'words'
+    if (source === 'words' || !canGrowFrom(soundModelFrom(g.model || DEFAULT_GARDEN_MODEL))) return null
+    const clip = playingClip(slot)
+    if (!clip) return null
+    if (source === 'vary') return { mode: 'vary', ...clip, strength: Math.min(STRENGTH_MAX, Math.max(STRENGTH_MIN, g.strength ?? 0.5)) }
+    if (source === 'inpaint') return { mode: 'inpaint', ...clip, start: g.regionFrom ?? 0.35, end: g.regionTo ?? 0.65 }
+    return { mode: 'continue', ...clip, seconds }
+  }
+  /** what a clip grown from another was, for the status line */
+  const fromNote = (g: Garden) =>
+    g.source === 'vary'
+      ? `VARY ${Math.round((g.strength ?? 0.5) * 100)}%`
+      : g.source === 'inpaint'
+        ? `INPAINT ${Math.round((g.regionFrom ?? 0.35) * 100)}–${Math.round((g.regionTo ?? 0.65) * 100)}%`
+        : 'CONTINUE'
+  /** GROW FROM asked for but not done (words alone instead): why */
+  const sourceMissed = (g: Garden) =>
+    (g.source ?? 'words') === 'words'
+      ? ''
+      : canGrowFrom(soundModelFrom(g.model || DEFAULT_GARDEN_MODEL))
+        ? ' · from words (no clip playing to grow from)'
+        : ' · from words (GROW FROM needs Stable Audio 3 in a browser tab)'
 
   /** a clip made from the old words: let go, the next is made from the new */
   function dropNext(i: number) {

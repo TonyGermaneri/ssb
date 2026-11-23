@@ -29,17 +29,45 @@ export function latentFrames(seconds: number): number {
 }
 
 /**
- * The pingpong schedule: `steps + 1` times from 1 (noise) to 0 (data), spaced evenly in log-SNR (LogSNRShift with
- * rate 0, anchor -6.2, end 2.0: the same for any length).
+ * The pingpong schedule: `steps + 1` times from `start` (1: pure noise) to 0 (data), spaced evenly in log-SNR
+ * (LogSNRShift with rate 0, anchor -6.2, end 2.0: the same for any length), scaled by `start` -- below 1 for
+ * audio-to-audio, which starts from a clip with that much noise in it (Stability's build_pingpong_schedule).
  */
-export function sa3Schedule(steps: number, anchor = -6.2, end = 2.0): Float32Array {
+export function sa3Schedule(steps: number, start = 1, anchor = -6.2, end = 2.0): Float32Array {
   const t = new Float32Array(steps + 1)
   for (let i = 0; i <= steps; i++) {
     const u = 1 - i / steps
-    t[i] = u <= 0 ? 0 : u >= 1 ? 1 : 1 / (1 + Math.exp(end - u * (end - anchor)))
+    t[i] = (u <= 0 ? 0 : u >= 1 ? 1 : 1 / (1 + Math.exp(end - u * (end - anchor)))) * start
   }
-  t[0] = 1
+  t[0] = start
   return t
+}
+
+/** the least noise audio-to-audio may start from (the model is undefined at t near 0) */
+export const SA3_MIN_STRENGTH = 0.01
+
+/**
+ * A clip from another, not only from words (Stable Audio 3's other two modes):
+ *   vary     audio-to-audio: the clip's latents with `strength` of noise mixed in (0.01: nearly itself, 1: none of
+ *            it left), then the steps from there down
+ *   inpaint  the frames `keep` marks 1 kept, those it marks 0 made anew around them (the DiT told which, through its
+ *            local conditioning: the mask and the kept latents), the kept ones put back after every step.
+ *            Continuation is this with new frames after the clip's, marked 0.
+ * `latents` [256, frames] as the encoder gives them (sa3Encode); `frames` sets the length.
+ */
+export type Sa3From =
+  | { mode: 'vary'; latents: Float32Array; frames: number; strength: number }
+  | { mode: 'inpaint'; latents: Float32Array; frames: number; keep: Float32Array }
+
+/** stereo audio at 44.1 kHz as the encoder's latents: padded to a whole number of its 2-frame steps (8192 samples) */
+export async function sa3Encode(g: Sa3Graphs, left: Float32Array, right: Float32Array): Promise<{ latents: Float32Array; frames: number }> {
+  if (!g.encode) throw new Error('this Stable Audio 3 has no encoder: it makes clips from words only')
+  const step = SA3_PER_LATENT * 2
+  const n = Math.max(step, Math.ceil(left.length / step) * step)
+  const audio = new Float32Array(2 * n)
+  audio.set(left.subarray(0, n))
+  audio.set(right.subarray(0, n), n)
+  return { latents: await g.encode(audio, n), frames: n / SA3_PER_LATENT }
 }
 
 /** a seeded generator (mulberry32) of standard normals (Box-Muller), so a seed brings a clip back */
@@ -93,6 +121,8 @@ export interface Sa3Graphs {
   dit(x: Float32Array, t: number, cross: Float32Array, global: Float32Array, local: Float32Array, mask: Uint8Array, frames: number): Promise<Float32Array>
   /** latents [1,256,L] → audio [1,2,L·4096] */
   decode(latents: Float32Array, frames: number): Promise<Float32Array>
+  /** audio [1,2,N] (N a multiple of 8192) → latents [1,256,N/4096]: the SAME-S encoder, for vary / inpaint */
+  encode?(audio: Float32Array, samples: number): Promise<Float32Array>
 }
 
 export interface Sa3Request {
@@ -103,14 +133,18 @@ export interface Sa3Request {
   onStep?: (done: number, of: number) => void
   /** asked between steps: true stops it */
   stopped?: () => boolean
+  /** from a clip, not only words (vary, inpaint, continue) */
+  from?: Sa3From
 }
 
 /** One clip: left and right, `seconds` long. */
 export async function sa3Generate(g: Sa3Graphs, req: Sa3Request): Promise<[Float32Array, Float32Array]> {
-  const seconds = Math.min(SA3_MAX_SECONDS, Math.max(0.5, req.seconds))
+  const from = req.from
+  const L = from ? from.frames : latentFrames(Math.min(SA3_MAX_SECONDS, Math.max(0.5, req.seconds)))
+  const seconds = Math.min(SA3_MAX_SECONDS, Math.max(0.5, from ? Math.min(req.seconds, (L * SA3_PER_LATENT) / SA3_RATE) : req.seconds))
   const steps = Math.max(1, Math.round(req.steps ?? 8))
-  const L = latentFrames(seconds)
   const size = SA3_LATENT_CHANNELS * L
+  if (from && from.latents.length < size) throw new Error('the clip given is shorter than its frames say')
 
   const tok = sa3Tokens(req.ids)
   const states = await g.text(tok.ids, tok.mask)
@@ -119,13 +153,23 @@ export async function sa3Generate(g: Sa3Graphs, req: Sa3Request): Promise<[Float
   cross.set(states.subarray(0, SA3_TOKENS * SA3_DIM))
   cross.set(secEmbed.subarray(0, SA3_DIM), SA3_TOKENS * SA3_DIM)
   const global = secEmbed.slice(0, SA3_DIM)
-  // (inpainting's channel: nothing for a clip from words)
+  // inpainting's channel [257, L]: row 0 the mask (1 = keep), rows 1..256 the latents kept (zero where made anew);
+  // nothing for a clip from words or a variation
   const local = new Float32Array((SA3_TOKENS + 1) * L)
+  const keep = from?.mode === 'inpaint' ? from.keep : null
+  if (keep && from) {
+    for (let t = 0; t < L; t++) local[t] = keep[t]
+    for (let c = 0; c < SA3_LATENT_CHANNELS; c++)
+      for (let t = 0; t < L; t++) local[(c + 1) * L + t] = from.latents[c * L + t] * keep[t]
+  }
   const mask = new Uint8Array(L).fill(1)
 
   const randn = normals(req.seed)
-  const sigmas = sa3Schedule(steps)
+  // a variation starts part way: the clip with `strength` of noise in it (rf: x = clip·(1 − s) + noise·s)
+  const start = from?.mode === 'vary' ? Math.min(1, Math.max(SA3_MIN_STRENGTH, from.strength)) : 1
+  const sigmas = sa3Schedule(steps, start)
   let x = randn(size)
+  if (from?.mode === 'vary') for (let k = 0; k < size; k++) x[k] = from.latents[k] * (1 - start) + x[k] * start
   for (let i = 0; i < steps; i++) {
     if (req.stopped?.()) throw new Error('cancelled')
     const tc = sigmas[i]
@@ -139,6 +183,10 @@ export async function sa3Generate(g: Sa3Graphs, req: Sa3Request): Promise<[Float
       const d = x[k] - tc * v[k]
       next[k] = noise ? (1 - tn) * d + tn * noise[k] : d
     }
+    // inpainting: the kept frames put back as they were, after every step
+    if (keep && from)
+      for (let c = 0; c < SA3_LATENT_CHANNELS; c++)
+        for (let t = 0; t < L; t++) if (keep[t] >= 0.5) next[c * L + t] = from.latents[c * L + t]
     x = next
     req.onStep?.(i + 1, steps)
   }

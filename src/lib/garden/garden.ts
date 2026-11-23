@@ -93,6 +93,17 @@ export interface Ring {
 
 /** how long a clip the garden asks for, s */
 export const CLIP_SECONDS = 4
+/** what a garden's new clips are made from (Garden.source) */
+export type GrowSource = 'words' | 'vary' | 'inpaint' | 'continue'
+export const GROW_SOURCES: { id: GrowSource; label: string; hint: string }[] = [
+  { id: 'words', label: 'WORDS', hint: 'each new clip from the rings\' words' },
+  { id: 'vary', label: 'VARY', hint: 'the clip playing, regenerated: STRENGTH says how much of it is let go' },
+  { id: 'inpaint', label: 'INPAINT', hint: 'the clip playing, its FROM..TO stretch made anew and the rest kept' },
+  { id: 'continue', label: 'CONTINUE', hint: 'what comes after the clip playing, CLIP long' },
+]
+/** VARY's STRENGTH range */
+export const STRENGTH_MIN = 0.05
+export const STRENGTH_MAX = 0.95
 /** CLIP's range, seconds (Stable Audio 3 in a browser tab makes up to 30 s; each model caps it at its own) */
 export const CLIP_MIN = 1
 export const CLIP_MAX = 30
@@ -136,6 +147,17 @@ export interface Garden {
   loops: number
   /** CLIP: how long a clip to make, seconds (the model's own maximum caps it) */
   clipSeconds: number
+  /**
+   * GROW FROM: what each new clip is made from. WORDS: the rings' words alone. Or the clip playing, with the words
+   * (Stable Audio 3 in a browser tab: soundHost canGrowFrom) -- VARY: it, regenerated with STRENGTH of it let go;
+   * INPAINT: its FROM..TO made anew, the rest kept; CONTINUE: what comes after it, CLIP long.
+   */
+  source: GrowSource
+  /** VARY: how much of the clip playing is let go (0.05: nearly itself .. 0.95: hardly any of it left) */
+  strength: number
+  /** INPAINT: the stretch of the clip made anew, fractions of it */
+  regionFrom: number
+  regionTo: number
   /** the crossfade at the stitch, seconds (up to FADE_MAX: a long one overlaps several loops of the old clip and the new) */
   fade: number
   /** loops the swaps are pushed back by, so VCOs with the same LOOPS don't all swap together */
@@ -258,6 +280,10 @@ export function defaultGarden(): Garden {
     ],
     loops: 4,
     clipSeconds: CLIP_SECONDS,
+    source: 'words',
+    strength: 0.5,
+    regionFrom: 0.35,
+    regionTo: 0.65,
     fade: 0.08,
     offset: 0,
     paused: false,
@@ -399,7 +425,8 @@ export function planNext(g: Garden, alive: (soundId: string) => boolean): NextPl
     return { kind: 'again', take: pick, step, prompt: pick.prompt }
   }
   const c = composeCaption(g, step)
-  if (g.reuse) {
+  // (a caption come round again reuses its take -- for WORDS only: grown from the clip playing, a new take differs)
+  if (g.reuse && (g.source ?? 'words') === 'words') {
     const same = takes.find((t) => t.prompt === c.prompt)
     if (same && same !== takes[0]) return { kind: 'again', take: same, step, prompt: c.prompt }
   }

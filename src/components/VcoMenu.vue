@@ -1,9 +1,9 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { SKETCH_MODEL, useGarden } from '../stores/garden'
-import { DEFAULT_GARDEN_MODEL } from '../lib/garden/garden'
+import { clipSecondsOf, DEFAULT_GARDEN_MODEL, GROW_SOURCES, STRENGTH_MAX, STRENGTH_MIN, type GrowSource } from '../lib/garden/garden'
 import { downloadBytes, fmtBytes, SOUND_MODELS, soundModelFrom } from '../lib/ai/soundModels'
-import { canRunHere, hereForm } from '../lib/ai/soundHost'
+import { canGrowFrom, canRunHere, hereForm } from '../lib/ai/soundHost'
 import { useAi } from '../lib/ai/store'
 import { inNative } from '../native/bridge'
 import { WORD_MODELS, wordModelBytes } from '../lib/garden/wordModels'
@@ -39,8 +39,10 @@ const CHOICES = tab
     ]
 const model = computed({ get: () => props.x.garden?.model ?? '', set: (v: string) => garden.setModel(props.slot, v) })
 const customOpen = ref(false)
+/** the model as the menu lists it: the default one named by its id is the default entry ('') where that's listed */
+const listed = computed(() => (model.value === DEFAULT_GARDEN_MODEL && CHOICES.some((c) => c.id === '') && !CHOICES.some((c) => c.id === DEFAULT_GARDEN_MODEL) ? '' : model.value))
 const choice = computed({
-  get: () => (customOpen.value || (model.value && !CHOICES.some((c) => c.id === model.value)) ? CUSTOM : model.value),
+  get: () => (customOpen.value || (listed.value && !CHOICES.some((c) => c.id === listed.value)) ? CUSTOM : listed.value),
   set: (v: string) => {
     customOpen.value = v === CUSTOM
     if (v !== CUSTOM) model.value = v
@@ -100,6 +102,22 @@ const sings = computed(() => !!info.value?.lyrics)
 const ownLyrics = computed({ get: () => !!props.x.garden?.ownLyrics, set: (v: boolean) => { const x = g(); if (x) x.ownLyrics = v } })
 const lyrics = computed({ get: () => props.x.garden?.lyrics ?? '', set: (v: string) => { const x = g(); if (x) x.lyrics = v } })
 const lastSung = computed(() => garden.sang.get(props.x.layer.id) ?? '')
+// ── GROW FROM: what the garden's new clips are made from ──
+const source = computed({ get: () => (props.x.garden?.source ?? 'words') as GrowSource, set: (v: GrowSource) => { const x = g(); if (x) x.source = v } })
+const strength = computed({ get: () => props.x.garden?.strength ?? 0.5, set: (v: number) => { const x = g(); if (x) x.strength = v } })
+const regionFrom = computed({
+  get: () => props.x.garden?.regionFrom ?? 0.35,
+  set: (v: number) => { const x = g(); if (x) (x.regionFrom = Math.min(v, (x.regionTo ?? 0.65) - 0.05)) },
+})
+const regionTo = computed({
+  get: () => props.x.garden?.regionTo ?? 0.65,
+  set: (v: number) => { const x = g(); if (x) (x.regionTo = Math.max(v, (x.regionFrom ?? 0.35) + 0.05)) },
+})
+/** the VCO's model can grow a clip from another here (Stable Audio 3 in a browser tab) */
+const growsFrom = computed(() => canGrowFrom(soundModelFrom(model.value || DEFAULT_GARDEN_MODEL)))
+const sourceHint = computed(() => GROW_SOURCES.find((s) => s.id === source.value)?.hint ?? '')
+const pct = (v: number) => `${Math.round(v * 100)}%`
+
 const avoid = computed({ get: () => props.x.garden?.negative ?? '', set: (v: string) => { const x = g(); if (x) x.negative = v } })
 
 // ── the word model ──
@@ -188,6 +206,43 @@ void checkWordModel()
           <pre v-if="!ownLyrics && lastSung" class="sung" title="The words sung last">{{ lastSung }}</pre>
         </div>
       </template>
+    </section>
+
+    <!-- ── grow from: what the garden's new clips are made from ── -->
+    <section>
+      <header>
+        <h5>Grow from</h5>
+      </header>
+      <div class="seg" role="radiogroup" aria-label="Grow from">
+        <button
+          v-for="src in GROW_SOURCES"
+          :key="src.id"
+          role="radio"
+          :aria-checked="source === src.id"
+          :class="{ on: source === src.id }"
+          :disabled="src.id !== 'words' && !growsFrom"
+          :title="src.hint"
+          @click="source = src.id"
+        >
+          {{ src.label }}
+        </button>
+      </div>
+      <p class="note">{{ growsFrom || source === 'words' ? `Each new clip: ${sourceHint}, steered by the rings' words.` : 'VARY, INPAINT and CONTINUE need Stable Audio 3 in a browser tab: here, clips grow from words.' }}</p>
+      <div v-if="source === 'vary' && growsFrom" class="field">
+        <label>Strength <b>{{ pct(strength) }}</b></label>
+        <input v-model.number="strength" type="range" :min="STRENGTH_MIN" :max="STRENGTH_MAX" step="0.01" title="How much of the clip playing each new one lets go: low keeps its rhythm and shape, high leaves little of it" />
+      </div>
+      <template v-if="source === 'inpaint' && growsFrom">
+        <div class="field">
+          <label>From <b>{{ pct(regionFrom) }}</b></label>
+          <input v-model.number="regionFrom" type="range" min="0" max="0.95" step="0.01" title="Where in the clip the stretch made anew starts" />
+        </div>
+        <div class="field">
+          <label>To <b>{{ pct(regionTo) }}</b></label>
+          <input v-model.number="regionTo" type="range" min="0.05" max="1" step="0.01" title="Where it ends: the clip outside FROM..TO is kept as it is" />
+        </div>
+      </template>
+      <p v-if="source === 'continue' && growsFrom" class="note">Each new clip is {{ clipSecondsOf(x.garden).toFixed(1) }} s (CLIP) of what follows the one playing.</p>
     </section>
 
     <!-- ── word model ── -->
@@ -442,6 +497,48 @@ textarea:focus {
   font-size: 11px;
   line-height: 1.35;
   color: var(--c-secondary);
+}
+.seg {
+  display: flex;
+  gap: 2px;
+  padding: 2px;
+  border-radius: 6px;
+  background: rgba(0, 0, 0, 0.35);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+}
+.seg button {
+  flex: 1;
+  height: 24px;
+  padding: 0;
+  border: 0;
+  border-radius: 4px;
+  font: inherit;
+  font-size: 10.5px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  color: var(--text-mute);
+  background: none;
+}
+.seg button.on {
+  color: var(--text);
+  background: rgba(255, 255, 255, 0.1);
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.14);
+}
+.seg button:disabled {
+  opacity: 0.35;
+}
+.field > label b {
+  font-weight: 600;
+  color: var(--text);
+}
+input[type='range'] {
+  width: 100%;
+  height: 18px;
+  padding: 0;
+  accent-color: var(--c-primary);
+  background: none;
+  border: 0;
+  box-shadow: none;
 }
 /* an on/off switch */
 .switch {

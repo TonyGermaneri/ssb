@@ -8,8 +8,9 @@ set(SSB_WEB_ROOT "${CMAKE_CURRENT_SOURCE_DIR}/.." CACHE PATH "The web app's repo
 set(SSB_WEB_DIST "${SSB_WEB_ROOT}/dist" CACHE PATH "Vite's build output")
 
 # @mdi/font ships eot, ttf, woff and woff2 and the stylesheet names all four; woff2 comes first in
-# the src list, so a modern web view never requests the other three.
-set(SSB_WEB_EXCLUDE "\\.(eot|ttf|woff)$" CACHE STRING "Files not worth shipping")
+# the src list, so a modern web view never requests the other three. And the browser's own models
+# (public/models: Stable Audio 3's encoder, 61 MB) run only in a browser tab, never in the plugin.
+set(SSB_WEB_EXCLUDE "\\.(eot|ttf|woff|onnx)$" CACHE STRING "Files not worth shipping")
 
 find_program(SSB_NPM npm HINTS "$ENV{HOME}/.local/bin" /opt/homebrew/bin /usr/local/bin)
 

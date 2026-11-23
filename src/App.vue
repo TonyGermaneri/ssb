@@ -8,7 +8,7 @@ import { fromInput } from './lib/dropFiles'
 import { forwardConsole, inNative, nativeEngine, routeExternalLinks } from './native/bridge'
 import { startEngineSync } from './native/engineSync'
 import { mcpSaved, mcpStatus } from './lib/ai/mcpStatus'
-import { activeVoices, getCtx, levels, readSound, soundSounding, SCOPE_SAMPLES, watchSound } from './audio/engine'
+import { activeVoices, getBuffer, getCtx, levels, readSound, soundSounding, SCOPE_SAMPLES, watchSound } from './audio/engine'
 import DropZone from './components/DropZone.vue'
 import MatrixDialog from './components/MatrixDialog.vue'
 import MasterStrip from './components/MasterStrip.vue'
@@ -185,7 +185,7 @@ onMounted(() => {
   // for SSB_PROBE scripts (the native page has no inspector in a release build) and for poking at a dev server
   if (inNative() || import.meta.env.DEV) {
     const w = window as unknown as { __ssb: unknown }
-    w.__ssb = { board, audio: () => getCtx().state, voices: () => activeVoices.value.length, activeVoices, levels, mcp: () => import('./lib/ai/mcpHost'), riff: () => import('./lib/garden/riff'),
+    w.__ssb = { board, audio: () => getCtx().state, buffer: (audioId: string) => getBuffer(audioId), voices: () => activeVoices.value.length, activeVoices, levels, mcp: () => import('./lib/ai/mcpHost'), riff: () => import('./lib/garden/riff'),
       // what a live view reads for a sound (for probes: the scopes' data path, page engine or plugin)
       scope: (id: string) => {
         const buf = new Float32Array(SCOPE_SAMPLES)

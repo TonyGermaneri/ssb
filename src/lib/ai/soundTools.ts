@@ -10,7 +10,7 @@ import type { AgentTool, ToolReply } from './agent'
 import { clipAsync } from '../analysis'
 import type { clipPitch } from './audio'
 import { DEFAULT_SOUND_MODEL, downloadBytes, TAB_SOUND_MODEL, fmtBytes, SOUND_MODELS, soundModelFrom, type SoundModelInfo } from './soundModels'
-import { canRunHere, generateWithStop, hereForm, loadAndWait, NativeSoundHost, type SoundHostApi, type SoundStatus } from './soundHost'
+import { canRunHere, generateWithStop, hereForm, loadAndWait, NativeSoundHost, type SoundFrom, type SoundHostApi, type SoundStatus } from './soundHost'
 import { routedSoundHost } from './pageSound'
 import { TabSoundFiles } from './tabSound'
 import { restorable } from './tabKeep'
@@ -100,6 +100,8 @@ export interface MakeSoundInput {
   lyrics?: string
   /** the TUNER's AUTO: the clip retuned onto this note as it arrives (null: the nearest semitone) -- lib/play/tuner.ts */
   tune?: { to: number | null }
+  /** made from a clip, not only words (soundHost canGrowFrom: Stable Audio 3 in a browser tab) */
+  from?: SoundFrom
 }
 
 /** A clip a sound model made, on the board as a sound. */
@@ -141,7 +143,7 @@ export async function makeSound(
   }
   const { switched } = await ensureLoaded(agent, m, signal)
   const seconds = Math.min(input.seconds ?? 5, m.maxSeconds)
-  const clip = await generateWithStop(host, m, { prompt: input.prompt, negative_prompt: input.negative_prompt, seconds, steps: input.steps, guidance: input.guidance, seed: input.seed, lyrics: input.lyrics }, signal)
+  const clip = await generateWithStop(host, m, { prompt: input.prompt, negative_prompt: input.negative_prompt, seconds, steps: input.steps, guidance: input.guidance, seed: input.seed, lyrics: input.lyrics, ...(input.from ? { from: input.from } : {}) }, signal)
   // read, trimmed, normalised and its pitch found in a worker (lib/analysis.ts): never a stalled frame
   const shaped = await clipAsync(clip.wav, seconds + 0.5)
   if (!shaped.ok && shaped.why === 'unreadable') throw new Error('the clip came back in a form that could not be read (not a PCM WAV)')

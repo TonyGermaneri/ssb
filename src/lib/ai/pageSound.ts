@@ -23,6 +23,13 @@ import ortWasm from 'onnxruntime-web/ort-wasm-simd-threaded.asyncify.wasm?url'
 import ortPlainMjs from 'onnxruntime-web/ort-wasm-simd-threaded.mjs?url'
 import ortPlainWasm from 'onnxruntime-web/ort-wasm-simd-threaded.wasm?url'
 
+/**
+ * Stable Audio 3 Small's SAME-S encoder (audio -> latents: what its vary, inpaint and continue start from), an 8-bit
+ * ONNX export of Stability's weights (Stability AI Community License: public/models/sa3/NOTICE.txt) served with the
+ * page, relative to it. The plugin leaves it out of its bundle (native/cmake/WebAssets.cmake): audio.cpp can't use it.
+ */
+export const SA3_ENCODER_PATH = 'models/sa3/encoder_q8.onnx'
+
 /** what a page model's host does (the worker one; a stand-in in tests) */
 export interface PageSoundEngine {
   load(m: SoundModelInfo): Promise<void>
@@ -81,7 +88,11 @@ export function workerEngine(): PageSoundEngine {
       if (kind === 'sa3') {
         if (!m.hub) throw new AiError(`${m.label} has no browser files`, 'request')
         const cpu = { mjs: new URL(ortPlainMjs, base).href, wasm: new URL(ortPlainWasm, base).href }
-        r = await send({ op: 'init', id: seq++, base: `https://huggingface.co/${m.hub.repo}/resolve/${m.hub.revision}`, cache: TAB_CACHE, ort: { gpu: ort, cpu }, gpu: true })
+        r = await send({
+          op: 'init', id: seq++, base: `https://huggingface.co/${m.hub.repo}/resolve/${m.hub.revision}`, cache: TAB_CACHE, ort: { gpu: ort, cpu }, gpu: true,
+          // the SAME-S encoder (vary / inpaint / continue), served with the page: fetched only when first needed
+          encoder: new URL(SA3_ENCODER_PATH, base).href,
+        })
         if (r.op === 'ready' && 'device' in r) device = r.device
       } else {
         // (the app / plugin: the files SoundHost downloaded, served by the editor; a tab: the browser's cache, tabSound.ts)
@@ -99,7 +110,7 @@ export function workerEngine(): PageSoundEngine {
       const seed = req.seed ?? Math.floor(Math.random() * 2 ** 31)
       const r =
         kind === 'sa3'
-          ? await send({ op: 'generate', id: seq++, prompt: req.prompt, seconds, steps: req.steps ?? m.defaultSteps, seed }, onProgress)
+          ? await send({ op: 'generate', id: seq++, prompt: req.prompt, seconds, steps: req.steps ?? m.defaultSteps, seed, ...(req.from ? { from: req.from } : {}) }, onProgress)
           : await send({ op: 'generate', id: seq++, prompt: req.prompt, seconds, guidance: req.guidance ?? m.defaultGuidance })
       if (r.op === 'error') throw new AiError(r.error, r.error === 'cancelled' ? 'aborted' : 'server')
       if (r.op !== 'audio') throw new AiError(`${m.label} answered without audio`, 'server')

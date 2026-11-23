@@ -1,0 +1,10 @@
+This Stability AI Model is licensed under the Stability AI Community License, Copyright © Stability AI Ltd. All Rights Reserved
+
+Powered by Stability AI.
+
+encoder_q8.onnx is a Derivative Work of the Stability AI Materials: the SAME-S audio encoder of Stable Audio 3 Small
+(its weights from stabilityai/stable-audio-3-optimized, MLX/same_s_encoder_f32.npz). Changed as follows: rebuilt in
+PyTorch from Stability's own MLX definition, exported to ONNX (opset 17), and its matrix multiplications quantized to
+8 bits (ONNX Runtime MatMulNBits, block 32). The network and its outputs are otherwise as Stability made them.
+
+The Stability AI Community License is in LICENSE.md beside this file.
