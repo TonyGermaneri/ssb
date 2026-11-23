@@ -23,7 +23,6 @@ import { capture, CAPTURE_SECONDS } from '../audio/capture'
 import Knob from './Knob.vue'
 import Waveform from './Waveform.vue'
 import KeyMap from './KeyMap.vue'
-import TunerStrip from './TunerStrip.vue'
 
 /**
  * wide: spread across the full row (pads view); otherwise a fixed-width column (rack).
@@ -40,6 +39,8 @@ const presetMenu = ref(false)
 const presetName = ref('')
 const routeCount = computed(() => s.value.mod.routes.length)
 const fmtNote = (v: number) => midiNoteName(Math.round(v))
+/** ROOT's letter, without its octave (what AUTO tunes new clips to) */
+const rootLetter = computed(() => midiNoteName(Math.round(s.value.rootNote ?? 60)).replace(/-?\d+$/, ''))
 /** folded sections show just their title bar (state shared by every panel) */
 const isFolded = (key: string) => board.master.folded.includes(key)
 function toggleFold(key: string) {
@@ -166,6 +167,17 @@ function doReset() {
           >
             {{ s.timeMode === 'tape' ? 'TAPE' : 'STRETCH' }}
           </button>
+          <button
+            class="chip"
+            :class="{ on: s.tunerAuto }"
+            :aria-pressed="!!s.tunerAuto"
+            :title="s.tunerAuto
+              ? `AUTO on: each new clip this VCO grows or prompts is retuned to its ROOT's note (${rootLetter}), at the octave nearest the clip, so every take is in tune and in the same key — click to stop`
+              : `AUTO: retune each new clip this VCO grows or prompts to its ROOT's note (${rootLetter}) as soon as it's made, so every take is in tune and in the same key (PITCH and FINE still transpose it)`"
+            @click="s.tunerAuto = !s.tunerAuto"
+          >
+            AUTO
+          </button>
           <button class="fold" :title="isFolded('tune') ? 'Show' : 'Fold'" @click="toggleFold('tune')"><i /></button>
         </h4>
         <div class="row">
@@ -175,12 +187,6 @@ function doReset() {
         </div>
       </section>
 
-      <section class="module tuner-module" :class="{ folded: isFolded('tuner') }">
-        <h4>TUNER
-          <button class="fold" :title="isFolded('tuner') ? 'Show' : 'Fold'" @click="toggleFold('tuner')"><i /></button>
-        </h4>
-        <TunerStrip :sound="sound" :hue="hue" />
-      </section>
 
       <section v-if="tableWaves" class="module" :class="{ folded: isFolded('wavetable') }">
         <h4>
@@ -694,10 +700,6 @@ function doReset() {
 }
 .module.wide {
   flex-basis: 100%;
-}
-/* the TUNER keeps its size: its history strip is a fixed width, wherever the row ends */
-.panel .module.tuner-module {
-  flex: 0 0 auto;
 }
 /* FX: its four groups side by side (wrapping in a narrow slot), each with its own small label */
 .fx-groups {

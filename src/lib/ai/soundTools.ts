@@ -157,7 +157,8 @@ export async function makeSound(
       p = { ...p, midi: Math.round((p.midi + shift) * 100) / 100, hz: Math.round(p.hz * 2 ** (shift / 12) * 10) / 10, name: at.name, cents: at.cents }
     }
   }
-  const tuned = input.root_note === undefined && !!p?.steady
+  // (AUTO retuned it onto a note: that note is its ROOT, held steady or not)
+  const tuned = input.root_note === undefined && (!!p?.steady || (!!input.tune && !!p))
   const rootNote = input.root_note ?? (tuned ? Math.round(p!.midi) : 60)
   const fine = tuned ? -p!.cents : 0
   const base = (input.name?.trim() || input.prompt.trim().replace(/[,.;:].*$/, '').slice(0, 28).trim() || 'CLIP').toUpperCase()

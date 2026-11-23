@@ -635,8 +635,8 @@ export const useGarden = defineStore('garden', () => {
     setOn(i, true)
   }
 
-  /** the VCO TUNER's AUTO, for a clip made for `slot`: retuned onto its NOTE (one of the 12; unset: C), at the clip's nearest octave */
-  const tuneFor = (slot: PatchSlot) => (slot.layer.settings.tunerAuto ? { tune: { to: slot.layer.settings.tunerNote ?? 60 } } : {})
+  /** TUNE's AUTO, for a clip made for `slot`: retuned to the VCO's ROOT note (its letter, at the clip's nearest octave) as it arrives */
+  const tuneFor = (slot: PatchSlot) => (slot.layer.settings.tunerAuto ? { tune: { to: slot.layer.settings.rootNote ?? 60 } } : {})
   /** what AUTO did to a clip, for the status lines */
   const retuneNote = (made: { retuned: number; pitch: { name: string } | null }) => {
     if (!made.retuned) return ''

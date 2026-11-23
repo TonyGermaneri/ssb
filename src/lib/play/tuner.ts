@@ -1,17 +1,11 @@
 /**
- * The VCO's TUNER (TunerStrip.vue), as numbers: what note the VCO's live output holds (YIN over the last few dozen ms
- * of it), and AUTO: each clip a VCO's garden or wave prompt makes, retuned as it arrives -- its pitch (found as every
- * generated clip's is) moved onto the note chosen by resampling the audio, so every new take lands in tune.
- * (autoTuneStep, a live pull of PITCH and FINE, is kept for a tuner that follows as it plays.) Pure, so it's tested.
- *
- * The chooser spans the piano's 88 keys and an octave beyond each end: A-1 (MIDI 9) to C9 (MIDI 120). What can be
- * heard in a reading is narrower (~47 Hz to 4 kHz in 2048 samples at 48 kHz): outside it the reading is none.
+ * TUNE's AUTO (ControlPanel), as numbers: each clip a VCO's garden or wave prompt makes is retuned as it arrives -- its
+ * pitch (found as every generated clip's is) moved onto the VCO's ROOT note by resampling the audio, at the octave
+ * nearest the clip -- so every new take is in tune and in the same key. And what note a stretch of audio holds (YIN),
+ * which its tests check the retuning by. Pure, so it's tested.
  */
 import { pitch } from '../ai/analysis'
 
-/** the note chooser's ends: A-1 .. C9 (the 88 keys, A0..C8, and an octave past each) */
-export const TUNER_LOW = 9
-export const TUNER_HIGH = 120
 /** how sure a reading must be (YIN's periodicity) to be drawn, or to move AUTO */
 export const SURE = 0.85
 /** quieter than this (rms) is silence: no reading */
@@ -23,7 +17,7 @@ export interface TunerReading {
   periodicity: number
 }
 
-/** What note `x` (the VCO's latest output, mono) holds, or null: too quiet, unpitched (noise, a dense cloud), or out of range. */
+/** What note `x` (mono) holds, or null: too quiet, or unpitched (noise, a dense cloud). */
 export function tunerReading(x: Float32Array, rate: number): TunerReading | null {
   let s = 0
   for (let i = 0; i < x.length; i++) s += x[i] * x[i]
@@ -31,47 +25,16 @@ export function tunerReading(x: Float32Array, rate: number): TunerReading | null
   const p = pitch(x, rate, 0, x.length)
   if (!p.hz || p.periodicity < SURE) return null
   const midi = 69 + 12 * Math.log2(p.hz / 440)
-  return midi >= TUNER_LOW - 0.5 && midi <= TUNER_HIGH + 0.5 ? { midi, periodicity: p.periodicity } : null
+  return { midi, periodicity: p.periodicity }
 }
 
 /** a reading's distance from the note, cents (+ sharp, − flat) */
 export const centsOff = (midi: number, target: number) => (midi - target) * 100
 
-/** within this many cents the readout shows it in tune */
-export const IN_TUNE = 4
-/** within this many cents AUTO leaves it */
-export const AUTO_DEAD = 2
-/** the most AUTO moves in one reading, cents (so a wrong reading -- an octave error -- can't throw it far) */
-const MAX_STEP = 60
-/** PITCH's range, semitones */
-const PITCH_SPAN = 24
-
 /**
- * AUTO's step: the VCO's PITCH (whole semitones) and FINE (cents) moved `gain` of the way from where the reading is
- * to the note. Unchanged inside AUTO_DEAD; never past PITCH's ±24.
- */
-export function autoTuneStep(
-  tuning: { pitch: number; fine: number },
-  reading: number,
-  target: number,
-  gain = 0.4,
-): { pitch: number; fine: number } {
-  const off = centsOff(reading, target)
-  if (Math.abs(off) <= AUTO_DEAD) return tuning
-  const step = Math.max(-MAX_STEP, Math.min(MAX_STEP, -off * gain))
-  const total = Math.max(-PITCH_SPAN, Math.min(PITCH_SPAN, tuning.pitch + tuning.fine / 100 + step / 100))
-  let p = Math.round(total)
-  let f = Math.round((total - p) * 100)
-  // (FINE stays within ±50: the whole semitones are PITCH's)
-  if (f > 50) (p += 1), (f -= 100)
-  if (f < -50) (p -= 1), (f += 100)
-  return { pitch: p, fine: f }
-}
-
-/**
- * AUTO's shift for a clip whose pitch is `midi` (fractional): semitones to move it. NEAREST (`target` null): onto the
- * closest semitone (±0.5 at most). A note chosen: onto that note's pitch class, at the nearest octave (±6 at most --
- * a clip is never dragged octaves away from where it was made).
+ * AUTO's shift for a clip whose pitch is `midi` (fractional): semitones to move it. Onto `target`'s note (its pitch
+ * class: the VCO's ROOT), at the octave nearest the clip (±6 at most -- a clip is never dragged octaves away from
+ * where it was made). `target` null: onto the closest semitone (±0.5 at most).
  */
 export function retuneShift(midi: number, target: number | null): number {
   if (target === null) return Math.round(midi) - midi
