@@ -346,6 +346,12 @@ describe('the sound tools', () => {
     const again = clipPitch(toC.added[0]!.channels[0], RATE)!
     expect(again.name).toBe('C4')
     expect(Math.abs(again.cents)).toBeLessThanOrEqual(3)
+    // exact (a VCO's own note, octave and all): a G#3 asked for C5 goes all the way up, and C5 is its ROOT
+    const toC5 = setup(fakeHost({ loaded: 'stable-audio-3-small-music-q8', downloaded: true }))
+    const c5 = await promptSlotWave(toC5.board as never, toC5.agent, 0, 'a held note', undefined, { tune: { to: 72, exact: true } })
+    expect(c5.retuned).toBeCloseTo(16.21, 1)
+    expect(c5.rootNote).toBe(72)
+    expect(clipPitch(toC5.added[0]!.channels[0], RATE)!.name).toBe('C5')
   })
   it('the VCO wave prompt uses the model its VCO names, not the one loaded before', async () => {
     const f = fakeHost({ loaded: 'stable-audio-3-small-music-q8', downloaded: true })

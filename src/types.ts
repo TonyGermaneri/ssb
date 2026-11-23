@@ -265,7 +265,7 @@ export interface SoundSettings {
   fine: number // cents -100..100
   speed: number // 0.25..4
   timeMode: TimeMode
-  /** TUNE's AUTO: each clip the VCO's garden or wave prompt makes is retuned to ROOT's note (its nearest octave) as it arrives */
+  /** TUNE's AUTO: each clip the VCO's garden or wave prompt makes is retuned as it arrives so the key pressed plays that note (garden.ts tuneFor) */
   tunerAuto?: boolean
   // clip
   clipIn: number // 0..1 of duration: START

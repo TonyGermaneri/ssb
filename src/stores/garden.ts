@@ -597,7 +597,7 @@ export const useGarden = defineStore('garden', () => {
     }
     const negative = negativeFor(g?.negative ?? '', sings ? `${sent}, singing` : sent) || undefined
     const slotNow = slotOf(i)
-    const made = await ai.promptSlotWave(i, sent, signal, { model: id, negative, seconds: clipSecondsOf(g), ...(slotNow ? tuneFor(slotNow) : {}), ...(lyrics ? { lyrics } : {}) })
+    const made = await ai.promptSlotWave(i, sent, signal, { model: id, negative, seconds: clipSecondsOf(g), ...(slotNow ? tuneFor(slotNow, true) : {}), ...(lyrics ? { lyrics } : {}) })
     return { sent, lyrics, model: made.model.label, name: made.name, seconds: made.seconds, tune: `${made.pitch?.steady ? `in tune at ${made.pitch.name}` : ''}${retuneNote(made)}`.replace(/^ · /, '') }
   }
 
@@ -638,8 +638,31 @@ export const useGarden = defineStore('garden', () => {
     setOn(i, true)
   }
 
-  /** TUNE's AUTO, for a clip made for `slot`: retuned to the VCO's ROOT note (its letter, at the clip's nearest octave) as it arrives */
-  const tuneFor = (slot: PatchSlot) => (slot.layer.settings.tunerAuto ? { tune: { to: slot.layer.settings.rootNote ?? 60 } } : {})
+  /**
+   * The note slot's VCO plays its clip at, unshifted -- what a key sounds is the clip's pitch + (key − this): VCO 1 (or
+   * a FIXED VCO), its ROOT; VCO 2 / 3 following the keys, the main VCO's ROOT less their TRANS (a linked VCO's own ROOT
+   * cancels out: board.ts startNote).
+   */
+  function referenceNote(slot: PatchSlot): number {
+    const p = board.selectedPatch
+    const i = p?.slots.indexOf(slot) ?? -1
+    const own = slot.layer.settings.rootNote ?? 60
+    if (!p || i <= 0 || !slot.track) return own
+    return (p.slots[0]?.layer.settings.rootNote ?? own) - (slot.transpose ?? 0)
+  }
+  /**
+   * TUNE's AUTO, for a clip made for `slot`. A garden take (crossfaded into what's sounding, under the ROOT the clip
+   * before set) is retuned to referenceNote itself, octave and all, so it plays in tune at every key: middle C sounds
+   * middle C. A new wave (`wave`) on VCO 1 or a FIXED VCO sets ROOT itself: it's tuned to ROOT's letter at its own
+   * octave and its note becomes ROOT (it stays in its register); on a linked VCO, whose ROOT counts for nothing, it too
+   * goes to referenceNote itself.
+   */
+  function tuneFor(slot: PatchSlot, wave = false) {
+    if (!slot.layer.settings.tunerAuto) return {}
+    const i = board.selectedPatch?.slots.indexOf(slot) ?? -1
+    const setsRoot = wave && (i <= 0 || !slot.track)
+    return { tune: setsRoot ? { to: slot.layer.settings.rootNote ?? 60 } : { to: referenceNote(slot), exact: true } }
+  }
   /** what AUTO did to a clip, for the status lines */
   const retuneNote = (made: { retuned: number; pitch: { name: string } | null }) => {
     if (!made.retuned) return ''

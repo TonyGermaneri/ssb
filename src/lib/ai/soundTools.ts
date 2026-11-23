@@ -98,8 +98,12 @@ export interface MakeSoundInput {
   root_note?: number
   /** words to sing (a model that sings: ACE-Step) */
   lyrics?: string
-  /** the TUNER's AUTO: the clip retuned onto this note as it arrives (null: the nearest semitone) -- lib/play/tuner.ts */
-  tune?: { to: number | null }
+  /**
+   * TUNE's AUTO: the clip retuned onto this note as it arrives -- `exact`: that very note, octave and all (the note the
+   * VCO plays its clip at: middle C then plays middle C); else its letter at the clip's nearest octave (null: the
+   * nearest semitone) -- lib/play/tuner.ts
+   */
+  tune?: { to: number | null; exact?: boolean }
   /** made from a clip, not only words (soundHost canGrowFrom: Stable Audio 3 Small Music) */
   from?: SoundFrom
 }
@@ -162,7 +166,8 @@ export async function makeSound(
   let p = shaped.pitch
   let retuned = 0
   if (input.tune && p) {
-    const shift = retuneShift(p.midi, input.tune.to)
+    // (exact: as far as it takes, three octaves at most -- a clip that far off is shifted as playing it would)
+    const shift = input.tune.exact && input.tune.to !== null ? Math.max(-36, Math.min(36, input.tune.to - p.midi)) : retuneShift(p.midi, input.tune.to)
     if (Math.abs(shift) >= 0.01) {
       channels = resampleBy(channels, shift)
       retuned = shift
@@ -202,7 +207,7 @@ export const VCO_SUNG_SECONDS = 10
  */
 export async function promptSlotWave(
   board: Board, agent: SoundAgent, slot: number, prompt: string, signal?: AbortSignal,
-  opts: { lyrics?: string; model?: string; negative?: string; seconds?: number; tune?: { to: number | null } } = {},
+  opts: { lyrics?: string; model?: string; negative?: string; seconds?: number; tune?: { to: number | null; exact?: boolean } } = {},
 ): Promise<MadeSound> {
   const text = prompt.trim()
   if (!text) throw new Error('say what the wave should be')

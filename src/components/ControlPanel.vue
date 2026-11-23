@@ -172,8 +172,8 @@ function doReset() {
             :class="{ on: s.tunerAuto }"
             :aria-pressed="!!s.tunerAuto"
             :title="s.tunerAuto
-              ? `AUTO on: each new clip this VCO grows or prompts is retuned to its ROOT's note (${rootLetter}), at the octave nearest the clip, so every take is in tune and in the same key — click to stop`
-              : `AUTO: retune each new clip this VCO grows or prompts to its ROOT's note (${rootLetter}) as soon as it's made, so every take is in tune and in the same key (PITCH and FINE still transpose it)`"
+              ? `AUTO on: each new clip this VCO grows or prompts is retuned so the key you press plays that note (a new wave to ROOT's note, ${rootLetter}, at its own octave; a garden take to the note the VCO plays it at, octave and all) — click to stop`
+              : `AUTO: retune each new clip this VCO grows or prompts so the key you press plays that note: middle C sounds middle C (PITCH and FINE still transpose it)`"
             @click="s.tunerAuto = !s.tunerAuto"
           >
             AUTO
