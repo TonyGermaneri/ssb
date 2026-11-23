@@ -7,6 +7,8 @@
 import { callNative, inNative } from '../../native/bridge'
 import { AiError } from './types'
 import type { SoundModelInfo } from './soundModels'
+import { continueContext, FRAME, wavBase64 } from './clipFrom'
+import { readPcmWav } from './audio'
 
 export interface SoundTask {
   kind: 'download' | 'load' | 'generate'
@@ -51,7 +53,7 @@ export interface SoundRequest {
   seed?: number
   /** words to sing (a model that sings: SoundModelInfo.lyrics); others ignore them */
   lyrics?: string
-  /** a clip to make it from, not only words (canGrowFrom: Stable Audio 3 in a browser tab); others ignore it */
+  /** a clip to make it from, not only words (canGrowFrom: Stable Audio 3 Small Music); others ignore it */
   from?: SoundFrom
 }
 
@@ -66,11 +68,45 @@ export type SoundFrom =
   | { mode: 'inpaint'; left: Float32Array; right: Float32Array; start: number; end: number }
   | { mode: 'continue'; left: Float32Array; right: Float32Array; seconds: number }
 
-/** `m` can make a clip from another here: Stable Audio 3 in its browser form, in a browser tab (audio.cpp can't) */
+/**
+ * `m` can make a clip from another here: Stable Audio 3 Small Music -- in the app and plugin by audio.cpp (its init
+ * audio and inpainting), in a browser tab by its browser form (the page's SAME-S encoder).
+ */
 export const canGrowFrom = (m: SoundModelInfo | null | undefined): boolean => {
-  if (!m || inNative()) return false
+  if (!m) return false
+  if (inNative()) return !!m.fromAudio
   const here = hereForm(m)
   return !!here.page && here.engine === 'sa3'
+}
+
+/**
+ * audio.cpp's part of a request made from a clip (SoundFrom): the clip as a WAV, its options, and its length. VARY is
+ * its init audio (`init_noise_level`: how much of the clip is let go), INPAINT its inpainting over FROM..TO, CONTINUE
+ * inpainting over new seconds after the clip's last CONTEXT_S (clipFrom.ts) -- its answer then cut to the new part
+ * (`skip` samples in, `keep` long).
+ */
+export function fromRequest(f: SoundFrom, maxSeconds: number): { audio_base64: string; options: Record<string, string | number>; skip: number; keep: number } {
+  const RATE = 44100
+  const round1 = (x: number) => Math.round(x * 1000) / 1000
+  if (f.mode === 'continue') {
+    const ctx = continueContext(f.left, f.right)
+    const ctxS = (ctx.frames * FRAME) / RATE
+    const total = Math.min(maxSeconds, ctxS + f.seconds)
+    return {
+      audio_base64: wavBase64(ctx.left, ctx.right),
+      options: { duration_sec: round1(total), audio_input_kind: 'inpaint_audio', inpaint_mask_start_sec: String(round1(ctxS)), inpaint_mask_end_sec: String(round1(total)) },
+      skip: ctx.frames * FRAME,
+      keep: Math.round((total - ctxS) * RATE),
+    }
+  }
+  const n = Math.min(f.left.length, Math.round(maxSeconds * RATE))
+  const seconds = n / RATE
+  const audio_base64 = wavBase64(f.left.subarray(0, n), f.right.subarray(0, n))
+  if (f.mode === 'vary')
+    return { audio_base64, options: { duration_sec: round1(seconds), audio_input_kind: 'init_audio', init_noise_level: Math.min(1, Math.max(0.01, f.strength)) }, skip: 0, keep: n }
+  const a = Math.min(f.start, f.end) * seconds
+  const b = Math.max(f.start, f.end) * seconds
+  return { audio_base64, options: { duration_sec: round1(seconds), audio_input_kind: 'inpaint_audio', inpaint_mask_start_sec: String(round1(a)), inpaint_mask_end_sec: String(round1(Math.max(b, a + 0.1))) }, skip: 0, keep: n }
 }
 
 export interface SoundClip {
@@ -117,8 +153,9 @@ export function hereForm(m: SoundModelInfo | null | undefined): SoundModelInfo |
 /** a model as the native side takes it (plus the token, for gated files) */
 const specOf = (m: SoundModelInfo, token?: string) => ({ id: m.id, label: m.label, family: m.family, task: m.task, main: m.main, files: m.files, ...(m.gated && token ? { token } : {}) })
 
-/** audio.cpp's request for one clip */
+/** audio.cpp's request for one clip (from a clip too, where the model takes one: SoundModelInfo.fromAudio) */
 export function requestFor(m: SoundModelInfo, req: SoundRequest, seed: number) {
+  const from = req.from && m.fromAudio ? fromRequest(req.from, m.maxSeconds) : null
   return {
     text: req.prompt,
     seed,
@@ -129,8 +166,23 @@ export function requestFor(m: SoundModelInfo, req: SoundRequest, seed: number) {
       ...(req.negative_prompt ? { negative_prompt: req.negative_prompt } : {}),
       ...(m.lyrics && req.lyrics?.trim() ? { lyrics: req.lyrics.trim() } : {}),
       ...(m.extraOptions ?? {}),
+      ...(from?.options ?? {}),
     },
+    ...(from ? { audio_base64: from.audio_base64 } : {}),
   }
+}
+
+/** a PCM WAV's samples `skip`..`skip + keep` (per channel), as a WAV again; the WAV as it was if it can't be read */
+function cutWav(wav: ArrayBuffer, at: { skip: number; keep: number }): ArrayBuffer {
+  const pcm = readPcmWav(wav)
+  if (!pcm) return wav
+  const [l, r] = [pcm.channels[0], pcm.channels[pcm.channels.length > 1 ? 1 : 0]]
+  const end = Math.min(l.length, at.skip + at.keep)
+  const b64 = wavBase64(l.subarray(at.skip, end), r.subarray(at.skip, end), pcm.rate)
+  const bin = atob(b64)
+  const out = new Uint8Array(bin.length)
+  for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i)
+  return out.buffer
 }
 
 /** base64 as bytes: decoded natively (a data: URL fetched), off this thread; the byte loop where that can't be */
@@ -193,7 +245,10 @@ export class NativeSoundHost implements SoundHostApi {
     const seed = req.seed ?? Math.floor(Math.random() * 2 ** 31)
     const r = await this.call<{ audio: string; sample_rate: number; channels: number; elapsed: number; model: string }>('generate', { request: requestFor(m, req, seed) })
     if (!r.audio) throw new AiError('the sound model answered without audio', 'server')
-    return { wav: await fromBase64(r.audio), rate: r.sample_rate, channels: r.channels, seed, model: r.model, elapsed: Math.round(r.elapsed * 10) / 10 }
+    let wav = await fromBase64(r.audio)
+    // a continuation: only what it made, after the clip it followed
+    if (req.from?.mode === 'continue' && m.fromAudio) wav = cutWav(wav, fromRequest(req.from, m.maxSeconds))
+    return { wav, rate: r.sample_rate, channels: r.channels, seed, model: r.model, elapsed: Math.round(r.elapsed * 10) / 10 }
   }
 }
 

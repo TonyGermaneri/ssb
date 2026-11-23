@@ -58,6 +58,8 @@ export interface SoundModelInfo {
    * page (soundHost.ts hereForm). The same id either way, so a VCO's choice carries between the app and a tab.
    */
   web?: { engine: 'sa3'; hub: { repo: string; revision: string }; files: SoundFileSpec[]; maxSeconds: number; memoryGb: number; strengths: string }
+  /** audio.cpp makes clips from a clip with it too (its init audio and inpainting): GROW FROM in the app and plugin */
+  fromAudio?: boolean
   /** it sings: a request may carry lyrics (SoundRequest.lyrics) */
   lyrics?: boolean
   /** typed in by the user: not one of the catalog's */
@@ -126,6 +128,7 @@ export const SOUND_MODELS: SoundModelInfo[] = [
     task: 'gen',
     main: 'stable-audio-3-small-music-q8_0.gguf',
     files: [{ url: `${MIRROR}/Stable-Audio-3-Small-Music-GGUF/stable-audio-3-small-music-q8_0.gguf`, path: 'stable-audio-3-small-music-q8_0.gguf', bytes: 1_683_576_608 }],
+    fromAudio: true,
     memoryGb: 3,
     sampleRate: 44100,
     channels: 2,

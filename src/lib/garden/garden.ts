@@ -149,7 +149,7 @@ export interface Garden {
   clipSeconds: number
   /**
    * GROW FROM: what each new clip is made from. WORDS: the rings' words alone. Or the clip playing, with the words
-   * (Stable Audio 3 in a browser tab: soundHost canGrowFrom) -- VARY: it, regenerated with STRENGTH of it let go;
+   * (Stable Audio 3 Small Music: soundHost canGrowFrom) -- VARY: it, regenerated with STRENGTH of it let go;
    * INPAINT: its FROM..TO made anew, the rest kept; CONTINUE: what comes after it, CLIP long.
    */
   source: GrowSource

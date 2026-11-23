@@ -556,7 +556,8 @@ bool SoundHost::startHelper (const SoundModelSpec& s)
     cfg->setProperty ("backend", backendName());
     cfg->setProperty ("lazy_load", false);
     cfg->setProperty ("max_loaded_models", 1);
-    cfg->setProperty ("max_request_body_bytes", 1 << 20);
+    // (a request can carry a clip: GROW FROM's VARY / INPAINT / CONTINUE send it as a base64 WAV, ~2.4 MB for 10 s)
+    cfg->setProperty ("max_request_body_bytes", 64 << 20);
     cfg->setProperty ("models", juce::Array<juce::var> { juce::var (model) });
     helperConfig().replaceWithText (juce::JSON::toString (juce::var (cfg)));
     helperLog().deleteFile();

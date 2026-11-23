@@ -692,7 +692,7 @@ export const useGarden = defineStore('garden', () => {
       ? ''
       : canGrowFrom(soundModelFrom(g.model || DEFAULT_GARDEN_MODEL))
         ? ' · from words (no clip playing to grow from)'
-        : ' · from words (GROW FROM needs Stable Audio 3 in a browser tab)'
+        : ' · from words (GROW FROM needs Stable Audio 3 Small Music)'
 
   /** a clip made from the old words: let go, the next is made from the new */
   function dropNext(i: number) {

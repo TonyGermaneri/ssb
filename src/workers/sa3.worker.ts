@@ -9,6 +9,7 @@ import type * as Ort from 'onnxruntime-web'
 import { PreTrainedTokenizer } from '@huggingface/transformers'
 import { sa3Encode, sa3Generate, SA3_DIM, SA3_PER_LATENT, SA3_RATE, SA3_TOKENS, type Sa3From, type Sa3Graphs } from '../lib/ai/sa3'
 import type { SoundFrom } from '../lib/ai/soundHost'
+import { continueContext } from '../lib/ai/clipFrom'
 
 export type Sa3Job =
   /** ort: the WebGPU build's binaries, and the plain WebAssembly build's (the CPU path: the only one with the 4-bit
@@ -141,25 +142,6 @@ function wavOf(l: Float32Array, r: Float32Array, sr: number): ArrayBuffer {
   return b
 }
 
-/** how loud a stretch is (rms) */
-function loudness(x: Float32Array, a: number, b: number) {
-  let s = 0
-  for (let i = a; i < b; i++) s += x[i] * x[i]
-  return Math.sqrt(s / Math.max(1, b - a))
-}
-/** the samples a clip sounds for: its quiet tail left off (a fade to silence leaves nothing to continue from) */
-function soundingLength(l: Float32Array, r: Float32Array) {
-  const win = 2048
-  let whole = 0
-  for (let i = 0; i < l.length; i++) whole += l[i] * l[i] + r[i] * r[i]
-  const floor = Math.sqrt(whole / Math.max(1, 2 * l.length)) * 0.1
-  let end = l.length
-  while (end > win * 4 && Math.max(loudness(l, end - win, end), loudness(r, end - win, end)) < floor) end -= win
-  return end
-}
-/** most of a clip a continuation listens to before it (seconds): enough for its rhythm and key, no more work */
-const CONTEXT_S = 8
-
 /**
  * A clip from another (SoundFrom) as the pipeline takes it (Sa3From): encoded; for a continuation, its last
  * CONTEXT_S seconds (its quiet tail left off) with new frames after them to fill. `skip`: samples of the answer that
@@ -167,18 +149,17 @@ const CONTEXT_S = 8
  */
 async function fromClip(g: Sa3Graphs, f: SoundFrom): Promise<{ from: Sa3From; seconds: number; skip: number }> {
   if (f.mode === 'continue') {
-    const end = soundingLength(f.left, f.right)
-    // (the context a whole number of frames, ending where the clip stops sounding: no padding inside what's kept)
-    const ctx = Math.max(1, Math.floor(Math.min(CONTEXT_S * SA3_RATE, end) / SA3_PER_LATENT))
-    const a = Math.max(0, end - ctx * SA3_PER_LATENT)
-    const enc = await sa3Encode(g, f.left.subarray(a, end), f.right.subarray(a, end))
+    // (the last CONTEXT_S seconds before its quiet tail, a whole number of frames: clipFrom.ts, shared with audio.cpp's)
+    const c0 = continueContext(f.left, f.right)
+    const ctx = c0.frames
+    const enc = await sa3Encode(g, c0.left, c0.right)
     const more = Math.ceil((f.seconds * SA3_RATE) / SA3_PER_LATENT)
     const frames = ctx + more + ((ctx + more) % 2)
     const latents = new Float32Array(256 * frames)
     for (let c = 0; c < 256; c++) latents.set(enc.latents.subarray(c * enc.frames, c * enc.frames + ctx), c * frames)
     const keep = new Float32Array(frames)
     keep.fill(1, 0, ctx)
-    return { from: { mode: 'inpaint', latents, frames, keep }, seconds: (frames * SA3_PER_LATENT) / SA3_RATE, skip: end - a }
+    return { from: { mode: 'inpaint', latents, frames, keep }, seconds: (frames * SA3_PER_LATENT) / SA3_RATE, skip: ctx * SA3_PER_LATENT }
   }
   const enc = await sa3Encode(g, f.left, f.right)
   const seconds = f.left.length / SA3_RATE

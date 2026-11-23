@@ -113,7 +113,7 @@ const regionTo = computed({
   get: () => props.x.garden?.regionTo ?? 0.65,
   set: (v: number) => { const x = g(); if (x) (x.regionTo = Math.max(v, (x.regionFrom ?? 0.35) + 0.05)) },
 })
-/** the VCO's model can grow a clip from another here (Stable Audio 3 in a browser tab) */
+/** the VCO's model can grow a clip from another here (Stable Audio 3 Small Music: audio.cpp in the app and plugin, its browser form in a tab) */
 const growsFrom = computed(() => canGrowFrom(soundModelFrom(model.value || DEFAULT_GARDEN_MODEL)))
 const sourceHint = computed(() => GROW_SOURCES.find((s) => s.id === source.value)?.hint ?? '')
 const pct = (v: number) => `${Math.round(v * 100)}%`
@@ -227,7 +227,7 @@ void checkWordModel()
           {{ src.label }}
         </button>
       </div>
-      <p class="note">{{ growsFrom || source === 'words' ? `Each new clip: ${sourceHint}, steered by the rings' words.` : 'VARY, INPAINT and CONTINUE need Stable Audio 3 in a browser tab: here, clips grow from words.' }}</p>
+      <p class="note">{{ growsFrom || source === 'words' ? `Each new clip: ${sourceHint}, steered by the rings' words.` : 'VARY, INPAINT and CONTINUE need Stable Audio 3 Small Music as this VCO\'s sound model: with this one, clips grow from words.' }}</p>
       <div v-if="source === 'vary' && growsFrom" class="field">
         <label>Strength <b>{{ pct(strength) }}</b></label>
         <input v-model.number="strength" type="range" :min="STRENGTH_MIN" :max="STRENGTH_MAX" step="0.01" title="How much of the clip playing each new one lets go: low keeps its rhythm and shape, high leaves little of it" />

@@ -100,7 +100,7 @@ export interface MakeSoundInput {
   lyrics?: string
   /** the TUNER's AUTO: the clip retuned onto this note as it arrives (null: the nearest semitone) -- lib/play/tuner.ts */
   tune?: { to: number | null }
-  /** made from a clip, not only words (soundHost canGrowFrom: Stable Audio 3 in a browser tab) */
+  /** made from a clip, not only words (soundHost canGrowFrom: Stable Audio 3 Small Music) */
   from?: SoundFrom
 }
 
@@ -143,11 +143,20 @@ export async function makeSound(
   }
   const { switched } = await ensureLoaded(agent, m, signal)
   const seconds = Math.min(input.seconds ?? 5, m.maxSeconds)
-  const clip = await generateWithStop(host, m, { prompt: input.prompt, negative_prompt: input.negative_prompt, seconds, steps: input.steps, guidance: input.guidance, seed: input.seed, lyrics: input.lyrics, ...(input.from ? { from: input.from } : {}) }, signal)
-  // read, trimmed, normalised and its pitch found in a worker (lib/analysis.ts): never a stalled frame
-  const shaped = await clipAsync(clip.wav, seconds + 0.5)
+  // a continuation can come back silent (the model hearing the clip's end as the piece's): tried again, another seed,
+  // up to twice, before it's given up on
+  const tries = input.from?.mode === 'continue' ? 3 : 1
+  let clip!: Awaited<ReturnType<typeof generateWithStop>>
+  let shaped!: Awaited<ReturnType<typeof clipAsync>>
+  for (let k = 0; k < tries; k++) {
+    const seed = k === 0 ? input.seed : Math.floor(Math.random() * 2 ** 31)
+    clip = await generateWithStop(host, m, { prompt: input.prompt, negative_prompt: input.negative_prompt, seconds, steps: input.steps, guidance: input.guidance, seed, lyrics: input.lyrics, ...(input.from ? { from: input.from } : {}) }, signal)
+    // read, trimmed, normalised and its pitch found in a worker (lib/analysis.ts): never a stalled frame
+    shaped = await clipAsync(clip.wav, seconds + 0.5)
+    if (shaped.ok || shaped.why !== 'silent') break
+  }
   if (!shaped.ok && shaped.why === 'unreadable') throw new Error('the clip came back in a form that could not be read (not a PCM WAV)')
-  if (!shaped.ok) throw new Error('the clip came back silent; try another caption or seed')
+  if (!shaped.ok) throw new Error(input.from?.mode === 'continue' ? 'the continuation came back silent three times: the clip may end as if it were the piece\'s end' : 'the clip came back silent; try another caption or seed')
   // AUTO (the VCO TUNER's): onto the note chosen, the audio itself resampled -- a clip with no pitch is left as it is
   let channels = shaped.channels
   let p = shaped.pitch

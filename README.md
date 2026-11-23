@@ -393,10 +393,11 @@ Contract tests against the real APIs: `SSB_AI_LIVE=1 npx vitest run src/lib/ai/p
 clip playing, with the words still steering — **VARY** regenerates it with a **STRENGTH** of it let go (low keeps its
 rhythm and shape, high leaves little of it), **INPAINT** makes its **FROM–TO** stretch anew and keeps the rest exactly,
 **CONTINUE** makes what comes after it, **CLIP** long (a quiet tail is left off first: a fade to silence leaves nothing
-to continue). These are Stable Audio 3's audio-to-audio and inpainting, so they need it in a browser tab: there it runs
-the model's **SAME-S encoder** too, an 8-bit ONNX export of Stability's weights (61 MB, `public/models/sa3/`, fetched the
-first time one of them is used and kept in the browser's cache). The app and the plugin make clips with audio.cpp,
-which takes no audio in: there they grow from words.
+to continue; one that still comes back silent is tried again with another seed, twice). These are Stable Audio 3 Small
+Music's audio-to-audio and inpainting, so the VCO's sound model must be it. In the app and the plugin audio.cpp does
+them (its init audio and inpainting: the clip goes to its helper as a WAV). In a browser tab its browser form does,
+with the model's **SAME-S encoder**: an 8-bit ONNX export of Stability's weights (61 MB, `public/models/sa3/`, fetched
+the first time one of them is used and kept in the browser's cache).
 
 **GROW** in the rack's header (beside MPE and PLAY) gets a whole set going in one press: every VCO with a sound starts
 growing, and each empty one first gets a prompt of its own — a random idea (*dreamy marimba, through old tape*) that the

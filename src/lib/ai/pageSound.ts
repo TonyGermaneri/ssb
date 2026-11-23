@@ -26,7 +26,7 @@ import ortPlainWasm from 'onnxruntime-web/ort-wasm-simd-threaded.wasm?url'
 /**
  * Stable Audio 3 Small's SAME-S encoder (audio -> latents: what its vary, inpaint and continue start from), an 8-bit
  * ONNX export of Stability's weights (Stability AI Community License: public/models/sa3/NOTICE.txt) served with the
- * page, relative to it. The plugin leaves it out of its bundle (native/cmake/WebAssets.cmake): audio.cpp can't use it.
+ * page, relative to it. The plugin's bundle leaves it out (native/cmake/WebAssets.cmake): audio.cpp has its own.
  */
 export const SA3_ENCODER_PATH = 'models/sa3/encoder_q8.onnx'
 
