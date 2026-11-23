@@ -5,6 +5,7 @@ import { fetchPcm } from '../lib/pcmTransfer'
 import { computed, markRaw, nextTick, reactive, ref, shallowReactive, shallowRef, toRaw, watch, type Ref } from 'vue'
 import { del, get, keys, set } from 'idb-keyval'
 import * as engine from '../audio/engine'
+import { voyageFades } from '../lib/voyage/stitch'
 import { computePeaks } from '../audio/peaks'
 import { connectMidi, encodeMidi, parseMidi, type MidiEvent } from '../audio/midi'
 import { callNative, inNative, nativeBoardKey, nativeInfo, onNative, onNativeMidi, saveFile } from '../native/bridge'
@@ -1881,6 +1882,31 @@ export const useBoard = defineStore('board', () => {
     if (src && p.slots.filter(Boolean).length === 1 && p.name.startsWith('Patch ')) p.name = src.settings.name
   }
 
+  /**
+   * A new sound into slot `slot` of the selected patch, the VCO kept: a slot that already has one changes only its
+   * audio (and, given, the clip's own tuning: ROOT and FINE from the pitch found in it), every other knob as it was --
+   * ADSR, grains, filter, AUTO -- and the new audio stitches into what's sounding over `fade` s (both engines). An
+   * empty slot gets a new VCO (assignSlot). The VCO wave prompt's clips come in this way.
+   */
+  function swapSlotSound(slot: number, soundId: string, tuning?: { rootNote: number; fine: number }, fade = 0.06) {
+    const x = selectedPatch.value?.slots[slot]
+    const src = byId(soundId)
+    if (!x || !src) return assignSlot(slot, soundId)
+    const st = x.layer.settings
+    x.layer.soundId = soundId
+    st.name = src.settings.name
+    // a generated clip is a sample: a VCO that played a wavetable plays it through, not cycle by cycle
+    if (st.wtSize) st.wtSize = 0
+    if (tuning) {
+      st.rootNote = tuning.rootNote
+      st.fine = tuning.fine
+    }
+    // the page's engine stitches now; the plugin's as the layer arrives with its new audio (engineSync reads the fade)
+    engine.stitch(x.layer.id, src.audioId, fade)
+    voyageFades.set(x.layer.id, fade)
+    setTimeout(() => voyageFades.get(x.layer.id) === fade && voyageFades.delete(x.layer.id), 2000)
+  }
+
   /** Slots (1-based) of the selected patch that hold `soundId` — for the 1 / 2 / 3 buttons on sound cards. */
   function slotsOf(soundId: string): Set<number> {
     const out = new Set<number>()
@@ -2895,7 +2921,7 @@ export const useBoard = defineStore('board', () => {
     selectedPatch, patchMain, playable, patchNumber, resolveSound, layerSound, patchLayerIds, vcoLinks, tunedSlots, patchById, layerHeard,
     semantic, similarTo, showSimilar, showMatching, clearSimilar, soundScores, patchScores, shownSounds, shownPatches,
     candidate, candidateInfo, describePatch, rerollCandidate, saveCandidate, discardCandidate,
-    installFactory, addFactoryPatch, selectPatch, editPatch, selectPatchStep, newPatch, newSawPatch, duplicatePatch, removePatch, removePatches, assignSlot, slotsOf, toggleSlot, toggleFav,
+    installFactory, addFactoryPatch, selectPatch, editPatch, selectPatchStep, newPatch, newSawPatch, duplicatePatch, removePatch, removePatches, assignSlot, swapSlotSound, slotsOf, toggleSlot, toggleFav,
     patchEdited, isEdited, isBuiltIn, savePatch, revertPatch,
     pressPatch, releasePatch, patchIdOfLayer, soundRef, resolveSoundRef, addAgentPatch, replacePatch, renderOffline,
     tags, visible, facets, peaksVersion, toggleTag, keyFor, soundForKey, byId, selected, selectedNumber,

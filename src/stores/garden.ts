@@ -589,7 +589,7 @@ export const useGarden = defineStore('garden', () => {
     if (sketch) {
       const rate = 44100
       const snd = await board.addAgentSound(await sketchAsync(sent, clipSecondsOf(g), rate), rate, { name: takeName(sent), tags: ['sketch', 'vco'], rootNote: 60, fine: 0 })
-      board.assignSlot(i, snd.id)
+      board.swapSlotSound(i, snd.id)
       return { sent, lyrics, model: 'SKETCH', name: snd.settings.name, seconds: clipSecondsOf(g), tune: '' }
     }
     const negative = negativeFor(g?.negative ?? '', sings ? `${sent}, singing` : sent) || undefined

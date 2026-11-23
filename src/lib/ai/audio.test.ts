@@ -216,6 +216,7 @@ describe('the sound tools', () => {
       }),
       soundRef: () => ({ ref: 'snd-1' }),
       assignSlot: vi.fn(),
+      swapSlotSound: vi.fn(),
     }
     const settings = { model, hfToken }
     const loaded: string[] = []
@@ -300,7 +301,9 @@ describe('the sound tools', () => {
     const f = fakeHost({ loaded: 'stable-audio-3-small-music-q8', downloaded: true })
     const { board, agent, added } = setup(f)
     const made = await promptSlotWave(board as never, agent, 2, 'a soft sustained synth note')
-    expect(board.assignSlot).toHaveBeenCalledWith(2, 'snd-1')
+    // the VCO kept: only its audio and the clip's own tuning (a held G#3, 21 cents flat: ROOT 56, FINE +21)
+    expect(board.swapSlotSound).toHaveBeenCalledWith(2, 'snd-1', { rootNote: 56, fine: 21 })
+    expect(board.assignSlot).not.toHaveBeenCalled()
     expect(made).toMatchObject({ rootNote: 56, name: 'A SOFT SUSTAINED SYNTH NOTE G#3', stereo: true, switched: false })
     expect(made.pitch?.steady).toBe(true)
     expect(added[0]!.o.tags).toEqual(['generated', 'stable-audio', 'vco'])
@@ -310,13 +313,13 @@ describe('the sound tools', () => {
     const cold = setup(fresh)
     await expect(promptSlotWave(cold.board as never, cold.agent, 0, 'door slam')).rejects.toThrow(/isn't downloaded yet: download it in the VCO's ☰ menu/)
     expect(fresh.calls.some((c) => c.op === 'load' || c.op === 'generate')).toBe(false)
-    expect(cold.board.assignSlot).not.toHaveBeenCalled()
+    expect(cold.board.swapSlotSound).not.toHaveBeenCalled()
     // downloaded but not loaded: it loads (seconds), then makes the clip
     const warm = fakeHost({ downloaded: true })
     const w = setup(warm)
     expect((await promptSlotWave(w.board as never, w.agent, 1, 'a glass clink')).switched).toBe(true)
     expect(warm.calls.map((c) => c.op)).toEqual(['load', 'generate'])
-    expect(w.board.assignSlot).toHaveBeenCalledWith(1, 'snd-1')
+    expect(w.board.swapSlotSound).toHaveBeenCalledWith(1, 'snd-1', expect.objectContaining({ rootNote: 56 }))
     // no words, no clip
     await expect(promptSlotWave(board as never, agent, 0, '   ')).rejects.toThrow(/say what the wave should be/)
   })

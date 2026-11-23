@@ -118,6 +118,8 @@ export interface MadeSound {
   notes: string[]
   /** semitones AUTO moved it by (0: not retuned) */
   retuned: number
+  /** its ROOT and FINE come from the pitch found in it (a held note, or one AUTO tuned it to) */
+  tuned: boolean
 }
 
 /**
@@ -170,7 +172,7 @@ export async function makeSound(
   if (shaped.seconds < seconds * 0.4 && seconds > 2) notes.push(`most of it was silence: ${round(shaped.seconds)} s of ${seconds} s kept`)
   return {
     snd, name, seconds: channels[0].length / shaped.rate, stereo: channels.length === 2, pitch: p, rootNote, fine, model: m, switched,
-    seed: clip.seed, elapsed: clip.elapsed, notes, retuned,
+    seed: clip.seed, elapsed: clip.elapsed, notes, retuned, tuned,
   }
 }
 
@@ -203,7 +205,8 @@ export async function promptSlotWave(
     signal,
     { requireDownloaded: true },
   )
-  board.assignSlot(slot, made.snd.id)
+  // the VCO kept (its knobs as they were): only its audio, and the clip's own tuning when a pitch was found in it
+  board.swapSlotSound(slot, made.snd.id, made.tuned ? { rootNote: made.rootNote, fine: made.fine } : undefined)
   return made
 }
 
