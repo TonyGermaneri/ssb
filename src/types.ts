@@ -265,7 +265,7 @@ export interface SoundSettings {
   fine: number // cents -100..100
   speed: number // 0.25..4
   timeMode: TimeMode
-  /** the TUNER's note (MIDI, A-1..C9: lib/play/tuner.ts); unset: NEAREST, whichever note it's closest to */
+  /** the TUNER's NOTE: one of the 12, as a note number (its pitch class is what counts; AUTO uses the clip's nearest octave); unset: C */
   tunerNote?: number
   /** the TUNER's AUTO: each clip the VCO's garden or wave prompt makes is retuned onto tunerNote as it arrives */
   tunerAuto?: boolean

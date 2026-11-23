@@ -3,38 +3,32 @@ import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import type { Sound } from '../types'
 import { readSound, SCOPE_SAMPLES, soundRate, soundSounding, watchSound } from '../audio/engine'
 import { midiNoteName } from '../lib/format'
-import { centsOff, IN_TUNE, TUNER_HIGH, TUNER_LOW, tunerReading } from '../lib/play/tuner'
+import { centsOff, IN_TUNE, retuneShift, tunerReading } from '../lib/play/tuner'
+import Knob from './Knob.vue'
 
 /**
  * The VCO's TUNER (ControlPanel's TUNER module): the note its live output holds, drawn as an EKG -- a trace scrolling
  * left, its height how far the reading is from the note chosen (±1 semitone across the strip; past that it rides the
- * edge) -- with the reading's note and cents beside it; the note chooser (A-1..C9, or NEAREST: lib/play/tuner.ts); and
- * AUTO, which retunes each clip the VCO's garden or wave prompt makes onto that note as soon as it's made (the audio
- * itself, resampled: soundTools makeSound), so every new take arrives in tune.
+ * edge) -- with the reading's note and cents beside it; the NOTE knob (12 settings, C .. B, its letter shown under
+ * it); and AUTO, which retunes each clip the VCO's garden or wave prompt makes onto that note, at the octave nearest the
+ * clip (6 semitones at most), as soon as it's made (the audio itself, resampled: soundTools makeSound).
  */
 const props = defineProps<{ sound: Sound; hue: number }>()
 const s = computed(() => props.sound.settings)
-const NOTES = Array.from({ length: TUNER_HIGH - TUNER_LOW + 1 }, (_, i) => TUNER_HIGH - i)
-/** the note chosen; null: NEAREST -- each reading against whichever note it's closest to (a chromatic tuner) */
-const NEAREST = -1
-const chosen = computed({
-  get: () => (s.value.tunerNote == null ? NEAREST : Math.min(TUNER_HIGH, Math.max(TUNER_LOW, Math.round(s.value.tunerNote)))),
-  set: (v: number) => (s.value.tunerNote = v === NEAREST ? undefined : Math.min(TUNER_HIGH, Math.max(TUNER_LOW, Math.round(v)))),
+/** the 12 notes, as the NOTE knob's 12 settings show them */
+const LETTERS = ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B']
+/**
+ * NOTE: one of the 12 (0 = C .. 11 = B). Kept as a note number in the settings (tunerNote, C4's octave), so a patch
+ * that chose one before keeps its letter; unset is C.
+ */
+const pc = computed({
+  get: () => (((Math.round(s.value.tunerNote ?? 60) % 12) + 12) % 12),
+  set: (v: number) => (s.value.tunerNote = 60 + ((((Math.round(v) % 12) + 12) % 12))),
 })
-const fixed = computed(() => (chosen.value === NEAREST ? null : chosen.value))
-/** the note a reading is measured against */
-const noteFor = (m: number) => fixed.value ?? Math.round(m)
-/** ‹ › and the wheel: from NEAREST they start at the note heard (else middle C) */
-function step(d: number) {
-  const from = fixed.value ?? (latest.value !== null ? Math.round(latest.value) : 60)
-  chosen.value = Math.min(TUNER_HIGH, Math.max(TUNER_LOW, from + (fixed.value === null ? 0 : d)))
-}
+const fmtNote = (v: number) => LETTERS[(((Math.round(v) % 12) + 12) % 12)]
+/** the note a reading is measured against: the chosen letter at the octave nearest the reading */
+const noteFor = (m: number) => m + retuneShift(m, pc.value)
 const auto = computed({ get: () => !!s.value.tunerAuto, set: (v: boolean) => (s.value.tunerAuto = v) })
-/** a turn of the wheel over the note: a semitone */
-function wheel(e: WheelEvent) {
-  e.preventDefault()
-  step(e.deltaY < 0 ? 1 : -1)
-}
 
 // ── the readings: ~12 a second, the last 15 s of them (NaN: no reading) ──
 const READS_PER_S = 12
@@ -174,24 +168,29 @@ onBeforeUnmount(() => {
 
 <template>
   <div class="tuner">
-    <canvas ref="cv" class="ekg" :title="`The note the VCO plays, over the last 15 s: the middle line is ${fixed === null ? 'the nearest note' : midiNoteName(fixed)}, the edges a semitone either side`" />
+    <canvas ref="cv" class="ekg" :title="`The note the VCO plays, over the last 15 s: the middle line is ${fmtNote(pc)} (at the octave nearest it), the edges a semitone either side`" />
+    <Knob
+      v-model="pc"
+      class="note-knob"
+      label="NOTE"
+      :min="0"
+      :max="11"
+      :step="1"
+      :default="0"
+      :size="30"
+      :format="fmtNote"
+      color="success"
+      :title="`NOTE: the note to tune to, one of the 12 (C … B) — AUTO moves each new clip to it, at the octave nearest the clip`"
+    />
     <div class="side">
       <div class="read" :class="reading.state" :title="offTitle">
         <b>{{ reading.note }}</b><small>{{ reading.cents }}</small>
-      </div>
-      <div class="pick">
-        <button :disabled="fixed !== null && fixed <= TUNER_LOW" title="A semitone down" @click="step(-1)">‹</button>
-        <select v-model.number="chosen" title="The note to tune to (A-1 … C9), or NEAREST: whichever note it's closest to — scroll over it to step" @wheel="wheel">
-          <option :value="NEAREST">NEAREST</option>
-          <option v-for="n in NOTES" :key="n" :value="n">{{ midiNoteName(n) }}</option>
-        </select>
-        <button :disabled="fixed !== null && fixed >= TUNER_HIGH" title="A semitone up" @click="step(1)">›</button>
       </div>
       <button
         class="auto"
         :class="{ on: auto }"
         :aria-pressed="auto"
-        :title="auto ? `AUTO on: each new clip this VCO grows or prompts is retuned to ${fixed === null ? 'the nearest semitone' : `${midiNoteName(fixed)} (its nearest octave)`} as soon as it's made — click to stop` : `AUTO: retune each new clip this VCO grows or prompts to ${fixed === null ? 'the nearest semitone' : `${midiNoteName(fixed)} (its nearest octave)`} as soon as it's made`"
+        :title="auto ? `AUTO on: each new clip this VCO grows or prompts is retuned to ${fmtNote(pc)} (at the octave nearest it) as soon as it's made — click to stop` : `AUTO: retune each new clip this VCO grows or prompts to ${fmtNote(pc)} (at the octave nearest it) as soon as it's made`"
         @click="auto = !auto"
       >
         AUTO
@@ -218,8 +217,12 @@ onBeforeUnmount(() => {
 .side {
   display: flex;
   flex-direction: column;
-  gap: 3px;
-  width: 92px;
+  justify-content: center;
+  gap: 6px;
+  width: 64px;
+}
+.note-knob {
+  flex: none;
 }
 .read {
   display: flex;
@@ -247,41 +250,6 @@ onBeforeUnmount(() => {
 }
 .read.far {
   color: #ff8a5c;
-}
-.pick {
-  display: flex;
-  align-items: center;
-  height: 16px;
-}
-.pick button {
-  width: 13px;
-  height: 16px;
-  padding: 0;
-  border: 0;
-  font-size: 13px;
-  line-height: 14px;
-  color: var(--ink-mute);
-  background: none;
-}
-.pick button:disabled {
-  opacity: 0.3;
-}
-.pick select {
-  flex: 1;
-  min-width: 0;
-  height: 16px;
-  padding: 0 2px;
-  border-radius: 2px;
-  font-family: 'VT323', monospace;
-  font-size: 14px;
-  text-align: center;
-  color: var(--c-primary);
-  background: var(--lcd-bg);
-  border: 1px solid #000;
-  outline: none;
-}
-.pick select option {
-  color: #000;
 }
 .auto {
   height: 15px;
