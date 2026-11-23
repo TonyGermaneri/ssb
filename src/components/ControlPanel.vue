@@ -346,7 +346,9 @@ function doReset() {
         </div>
       </section>
 
-      <section class="module wide" :class="{ folded: isFolded('grain'), off: !s.grain }">
+      <!-- the granulator, as one-row modules (one tall block left holes beside it): GRAIN itself, its MODE and window,
+           where grains read (G.POS), their pitch, level, FM, SCAN and VARIATION -->
+      <section class="module" :class="{ folded: isFolded('grain'), off: !s.grain }">
         <h4>GRAIN
           <button
             class="chip"
@@ -356,6 +358,19 @@ function doReset() {
           >
             {{ s.grain ? 'ON' : 'OFF' }}
           </button>
+          <button class="chip" :class="{ on: s.grainBackwards }" title="BACK: every grain reads the sample backwards from where it starts (in LOOP, every segment reversed)" @click="s.grainBackwards = !s.grainBackwards">BACK</button>
+          <button class="fold" :title="isFolded('grain') ? 'Show' : 'Fold'" @click="toggleFold('grain')"><i /></button>
+        </h4>
+        <div class="row">
+          <Knob v-model="s.grainFreq" label="GRAIN" :min="grainMin()" :max="GRAIN_FREQ_MAX" curve="pow" :default="GRAIN_DEFAULTS.grainFreq" :format="fmtGrainHz" color="accent" />
+          <Knob v-model="s.grainLength" label="LENGTH" :min="GRAIN_LENGTH_MIN" :max="1" curve="pow" :default="1" :format="fmtPct" color="accent" title="LENGTH: how much of each grain sounds, its window squeezed into it, then silence (short: separate, arpeggio-like grains)" />
+          <Knob v-model="s.grainFreqKey" label="G<KEY" :default="GRAIN_DEFAULTS.grainFreqKey" :format="fmtPct" color="accent" />
+          <Knob v-model="s.grainFreqRnd" label="G<RND" curve="pow2" :default="0" :format="fmtPct" color="accent" />
+          <Knob v-model="s.grainStereo" label="SPREAD" curve="pow" :default="0" :format="fmtPct" color="accent" />
+        </div>
+      </section>
+      <section class="module" :class="{ folded: isFolded('grain-mode'), off: !s.grain }">
+        <h4>G.MODE
           <button
             class="chip on"
             title="Granulator III's modes. CLASSIC: Granulator II, two overlapping grains a side. LOOP: plays a segment one grain long and crossfades into the next (XFADE), backwards as often as REVERSE says. CLOUD: DENSITY grains a side, each a little longer than the last, drifting apart — click for the next"
@@ -366,99 +381,127 @@ function doReset() {
           <button class="chip on" title="Window: STD (a sine), FALL (its falling half), RISE (its rising half), NOIZ (noise) — click for the next" @click="s.grainSymmetry = next(SYMMETRIES, s.grainSymmetry)">
             {{ s.grainSymmetry.toUpperCase() }}
           </button>
+          <button class="fold" :title="isFolded('grain-mode') ? 'Show' : 'Fold'" @click="toggleFold('grain-mode')"><i /></button>
+        </h4>
+        <div class="row">
+          <Knob v-model="s.grainWindow" label="SHAPE" :default="0" :format="fmtPct" color="accent" />
+          <Knob v-model="s.grainSkew" :label="s.grainMode === 'loop' ? 'XFADE' : 'SKEW'" :default="GRAIN_DEFAULTS.grainSkew" :format="fmtPct" color="accent" :class="{ dim: s.grainMode === 'cloud' }" />
+          <Knob v-model="s.grainDensity" label="DENSITY" :min="DENSITY_MIN" :max="DENSITY_MAX" :step="1" :default="GRAIN_DEFAULTS.grainDensity" :format="fmtCount" color="accent" :class="{ dim: s.grainMode !== 'cloud' }" />
+          <Knob v-model="s.grainReverse" label="REVERSE" :default="0" :format="fmtPct" color="accent" :class="{ dim: s.grainMode !== 'loop' }" />
+        </div>
+      </section>
+      <section class="module" :class="{ folded: isFolded('grain-pos'), off: !s.grain }">
+        <h4>G.POS
           <button class="chip on" title="SPRAY goes either way (SYM), only later in the sample (RIGHT) or only earlier (LEFT) — click for the next" @click="s.grainSpraySign = next(SPRAY_SIGNS, s.grainSpraySign)">
             {{ s.grainSpraySign.toUpperCase() }}
           </button>
-          <button class="chip on" title="FLUX: each grain's level is random; VOID: grains drop out — click to switch" @click="s.grainAmpMode = s.grainAmpMode === 'flux' ? 'void' : 'flux'">
-            {{ s.grainAmpMode.toUpperCase() }}
-          </button>
-          <button class="chip" :class="{ on: s.grainFm }" title="FM: a sine swings where the grains read, at FM HZ (following the keys by FM<KEY)" @click="s.grainFm = !s.grainFm">FM</button>
-          <button class="chip" :class="{ on: s.grainScanOn }" title="SCAN: from each note, POS travels S.DIST of the clip; S.TIME 100 % is real time, 200 % half speed" @click="s.grainScanOn = !s.grainScanOn">SCAN</button>
-          <button class="chip" :class="{ on: s.grainScanLoop, dim: !s.grainScanOn }" title="S.LOOP: SCAN starts over each time it has travelled S.DIST, instead of stopping there" @click="s.grainScanLoop = !s.grainScanLoop">S.LOOP</button>
-          <button class="chip" :class="{ on: s.grainScanKey, dim: !s.grainScanOn }" title="S.KEY: SCAN goes faster for higher notes (an octave up, twice as fast)" @click="s.grainScanKey = !s.grainScanKey">S.KEY</button>
-          <button class="chip" :class="{ on: s.grainBackwards }" title="BACK: every grain reads the sample backwards from where it starts (in LOOP, every segment reversed)" @click="s.grainBackwards = !s.grainBackwards">BACK</button>
-          <button class="fold" :title="isFolded('grain') ? 'Show' : 'Fold'" @click="toggleFold('grain')"><i /></button>
+          <button class="fold" :title="isFolded('grain-pos') ? 'Show' : 'Fold'" @click="toggleFold('grain-pos')"><i /></button>
         </h4>
         <div class="row">
-          <Knob v-model="s.grainFreq" label="GRAIN" :min="grainMin()" :max="GRAIN_FREQ_MAX" curve="pow" :default="GRAIN_DEFAULTS.grainFreq" :format="fmtGrainHz" color="accent" />
-          <Knob v-model="s.grainLength" label="LENGTH" :min="GRAIN_LENGTH_MIN" :max="1" curve="pow" :default="1" :format="fmtPct" color="accent" title="LENGTH: how much of each grain sounds, its window squeezed into it, then silence (short: separate, arpeggio-like grains)" />
-          <Knob v-model="s.grainFreqKey" label="G<KEY" :default="GRAIN_DEFAULTS.grainFreqKey" :format="fmtPct" color="accent" />
-          <Knob v-model="s.grainFreqRnd" label="G<RND" curve="pow2" :default="0" :format="fmtPct" color="accent" />
-          <Knob v-model="s.grainStereo" label="SPREAD" curve="pow" :default="0" :format="fmtPct" color="accent" />
-          <Knob v-model="s.grainWindow" label="SHAPE" :default="0" :format="fmtPct" color="accent" />
           <Knob v-model="s.grainPos" label="POS" :default="0.5" :format="fmtPct" color="accent" />
           <Knob v-model="s.grainPosKey" label="P<KEY" :min="-1" :max="1" :default="0" bipolar :format="fmtSignedPct" color="accent" />
           <Knob v-model="s.grainSpray" label="SPRAY" :max="SPRAY_MAX" curve="pow5" :default="0" :format="fmtMs" color="accent" />
           <Knob v-model="s.grainSpraySlope" label="SLOPE" :min="1" :max="10" curve="pow" :default="1" :format="fmtFix1" color="accent" />
+        </div>
+      </section>
+      <section class="module" :class="{ folded: isFolded('grain-pitch'), off: !s.grain }">
+        <h4>G.PITCH
+          <button class="fold" :title="isFolded('grain-pitch') ? 'Show' : 'Fold'" @click="toggleFold('grain-pitch')"><i /></button>
+        </h4>
+        <div class="row">
           <Knob v-model="s.grainTuneKey" label="T<KEY" :default="GRAIN_DEFAULTS.grainTuneKey" :format="fmtPct" color="accent" />
           <Knob v-model="s.grainTuneRnd" label="T<RND" :default="0" :format="fmtPct" color="accent" />
+          <Knob v-model="s.grainDetune" label="DETUNE" :max="DETUNE_MAX" curve="pow4" :default="0" :format="fmtSemisSpread" color="accent" />
+          <Knob v-model="s.grainNoteRnd" label="N<RND" :max="NOTE_RND_MAX" curve="pow2" :default="0" :format="fmtSemisJitter" color="accent" />
         </div>
+      </section>
+      <section class="module" :class="{ folded: isFolded('grain-amp'), off: !s.grain }">
+        <h4>G.AMP
+          <button class="chip on" title="FLUX: each grain's level is random; VOID: grains drop out — click to switch" @click="s.grainAmpMode = s.grainAmpMode === 'flux' ? 'void' : 'flux'">
+            {{ s.grainAmpMode.toUpperCase() }}
+          </button>
+          <button class="fold" :title="isFolded('grain-amp') ? 'Show' : 'Fold'" @click="toggleFold('grain-amp')"><i /></button>
+        </h4>
         <div class="row">
           <Knob v-model="s.grainAmp" :label="s.grainAmpMode.toUpperCase()" :default="0" :format="fmtPct" color="accent" />
           <Knob v-model="s.grainVoid" label="RESID" :default="0" :format="fmtPct" color="accent" :class="{ dim: s.grainAmpMode !== 'void' }" />
+        </div>
+      </section>
+      <section class="module" :class="{ folded: isFolded('grain-fm'), off: !s.grain }">
+        <h4>G.FM
+          <button class="chip" :class="{ on: s.grainFm }" title="FM: a sine swings where the grains read, at FM HZ (following the keys by FM<KEY)" @click="s.grainFm = !s.grainFm">FM</button>
+          <button class="fold" :title="isFolded('grain-fm') ? 'Show' : 'Fold'" @click="toggleFold('grain-fm')"><i /></button>
+        </h4>
+        <div class="row">
           <Knob v-model="s.grainFmFreq" label="FM HZ" :min="FM_FREQ_MIN" :max="FM_FREQ_MAX" curve="pow5" :default="GRAIN_DEFAULTS.grainFmFreq" :format="fmtHz" color="accent" :class="{ dim: !s.grainFm }" />
           <Knob v-model="s.grainFmAmount" label="FM AMT" :max="FM_AMOUNT_MAX" curve="pow" :default="0" :format="fmtFix1" color="accent" :class="{ dim: !s.grainFm }" />
           <Knob v-model="s.grainFmKey" label="FM<KEY" :max="2" :default="GRAIN_DEFAULTS.grainFmKey" :format="fmtPct" color="accent" :class="{ dim: !s.grainFm }" />
+        </div>
+      </section>
+      <section class="module" :class="{ folded: isFolded('grain-scan'), off: !s.grain }">
+        <h4>G.SCAN
+          <button class="chip" :class="{ on: s.grainScanOn }" title="SCAN: from each note, POS travels S.DIST of the clip; S.TIME 100 % is real time, 200 % half speed" @click="s.grainScanOn = !s.grainScanOn">SCAN</button>
+          <button class="chip" :class="{ on: s.grainScanLoop, dim: !s.grainScanOn }" title="S.LOOP: SCAN starts over each time it has travelled S.DIST, instead of stopping there" @click="s.grainScanLoop = !s.grainScanLoop">S.LOOP</button>
+          <button class="chip" :class="{ on: s.grainScanKey, dim: !s.grainScanOn }" title="S.KEY: SCAN goes faster for higher notes (an octave up, twice as fast)" @click="s.grainScanKey = !s.grainScanKey">S.KEY</button>
+          <button class="fold" :title="isFolded('grain-scan') ? 'Show' : 'Fold'" @click="toggleFold('grain-scan')"><i /></button>
+        </h4>
+        <div class="row">
           <Knob v-model="s.grainScanTime" label="S.TIME" :min="SCAN_TIME_MIN" :max="SCAN_TIME_MAX" curve="pow4" :default="GRAIN_DEFAULTS.grainScanTime" :format="fmtWholePct" color="accent" :class="{ dim: !s.grainScanOn }" />
           <Knob v-model="s.grainScanDist" label="S.DIST" :min="SCAN_DIST_MIN" :max="1" curve="pow4" :default="GRAIN_DEFAULTS.grainScanDist" :format="fmtFinePct" color="accent" :class="{ dim: !s.grainScanOn }" />
           <Knob v-model="s.grainScanCurve" label="CURVE" :min="0.5" :max="2" curve="pow2" :default="1" :format="fmtFix2" color="accent" :class="{ dim: !s.grainScanOn }" />
         </div>
-        <!-- Granulator III -->
+      </section>
+      <section class="module" :class="{ folded: isFolded('grain-var'), off: !s.grain }">
+        <h4>G.VAR
+          <button class="fold" :title="isFolded('grain-var') ? 'Show' : 'Fold'" @click="toggleFold('grain-var')"><i /></button>
+        </h4>
         <div class="row">
-          <Knob v-model="s.grainSkew" :label="s.grainMode === 'loop' ? 'XFADE' : 'SKEW'" :default="GRAIN_DEFAULTS.grainSkew" :format="fmtPct" color="accent" :class="{ dim: s.grainMode === 'cloud' }" />
-          <Knob v-model="s.grainDensity" label="DENSITY" :min="DENSITY_MIN" :max="DENSITY_MAX" :step="1" :default="GRAIN_DEFAULTS.grainDensity" :format="fmtCount" color="accent" :class="{ dim: s.grainMode !== 'cloud' }" />
-          <Knob v-model="s.grainReverse" label="REVERSE" :default="0" :format="fmtPct" color="accent" :class="{ dim: s.grainMode !== 'loop' }" />
           <Knob v-model="s.grainVariation" label="VARIATION" curve="pow2" :default="0" :format="fmtPct" color="accent" />
           <Knob v-model="s.grainVarPos" label="V.POS" :max="VAR_POS_MAX" curve="pow2" :default="GRAIN_DEFAULTS.grainVarPos" :format="fmtMs" color="accent" :class="{ dim: !s.grainVariation }" />
           <Knob v-model="s.grainVarSize" label="V.SIZE" :max="VAR_SIZE_MAX" :default="0" :format="fmtSemisJitter" color="accent" :class="{ dim: !s.grainVariation }" />
           <Knob v-model="s.grainVarPitch" label="V.PITCH" :max="VAR_PITCH_MAX" :default="0" :format="fmtSemisJitter" color="accent" :class="{ dim: !s.grainVariation || s.grainMode !== 'cloud' }" />
           <Knob v-model="s.grainVarVol" label="V.VOL" :max="VAR_VOL_MAX" curve="pow2" :default="0" :format="fmtFix1" color="accent" :class="{ dim: !s.grainVariation }" />
-          <Knob v-model="s.grainDetune" label="DETUNE" :max="DETUNE_MAX" curve="pow4" :default="0" :format="fmtSemisSpread" color="accent" />
-          <Knob v-model="s.grainNoteRnd" label="N<RND" :max="NOTE_RND_MAX" curve="pow2" :default="0" :format="fmtSemisJitter" color="accent" />
         </div>
       </section>
 
-      <!-- FX: the sound's own EQ, ring modulator, delay and reverb, as one block (folded as one) -->
-      <section class="module fx" :class="{ folded: isFolded('fx') }">
-        <h4>FX
-          <button class="fold" :title="isFolded('fx') ? 'Show' : 'Fold'" @click="toggleFold('fx')"><i /></button>
+      <!-- the sound's own EQ, ring modulator, delay and reverb: a module each -->
+      <section class="module" :class="{ folded: isFolded('eq') }">
+        <h4>EQ
+          <button class="fold" :title="isFolded('eq') ? 'Show' : 'Fold'" @click="toggleFold('eq')"><i /></button>
         </h4>
-        <div class="fx-groups">
-          <div class="fx-group">
-            <span class="fx-lbl">EQ</span>
-            <div class="row">
+        <div class="row">
           <Knob v-model="s.eqLow" label="BASS" :min="-12" :max="12" :step="0.5" :default="0" bipolar :format="fmtDb" color="secondary" />
           <Knob v-model="s.eqMid" label="MID" :min="-12" :max="12" :step="0.5" :default="0" bipolar :format="fmtDb" color="secondary" />
           <Knob v-model="s.eqHigh" label="TREBLE" :min="-12" :max="12" :step="0.5" :default="0" bipolar :format="fmtDb" color="secondary" />
-        
-            </div>
-          </div>
-          <div class="fx-group">
-            <span class="fx-lbl">RING</span>
-            <div class="row">
+        </div>
+      </section>
+      <section class="module" :class="{ folded: isFolded('ring') }">
+        <h4>RING
+          <button class="fold" :title="isFolded('ring') ? 'Show' : 'Fold'" @click="toggleFold('ring')"><i /></button>
+        </h4>
+        <div class="row">
           <Knob v-model="s.ringMix" label="MIX" :default="0" :format="fmtPct" color="secondary" title="Ring modulation: how much of the signal is multiplied by the carrier (0: off)" />
           <Knob v-model="s.ringFreq" label="FREQ" :min="20" :max="5000" curve="log" :default="440" :format="fmtHz" color="secondary" :class="{ dim: !s.ringMix }" title="The ring modulator's carrier frequency" />
-        
-            </div>
-          </div>
-          <div class="fx-group">
-            <span class="fx-lbl">DELAY</span>
-            <div class="row">
+        </div>
+      </section>
+      <section class="module" :class="{ folded: isFolded('delay') }">
+        <h4>DELAY
+          <button class="fold" :title="isFolded('delay') ? 'Show' : 'Fold'" @click="toggleFold('delay')"><i /></button>
+        </h4>
+        <div class="row">
           <Knob v-model="s.delayTime" label="TIME" :min="0.01" :max="2" curve="log" :default="0.25" :format="fmtSec" color="success" />
           <Knob v-model="s.delayFeedback" label="FDBK" :max="0.9" :default="0.35" :format="fmtPct" color="success" />
           <Knob v-model="s.delayMix" label="MIX" :default="0" :format="fmtPct" color="success" />
-        
-            </div>
-          </div>
-          <div class="fx-group">
-            <span class="fx-lbl">REVERB</span>
-            <div class="row">
+        </div>
+      </section>
+      <section class="module" :class="{ folded: isFolded('reverb') }">
+        <h4>REVERB
+          <button class="fold" :title="isFolded('reverb') ? 'Show' : 'Fold'" @click="toggleFold('reverb')"><i /></button>
+        </h4>
+        <div class="row">
           <Knob v-model="s.reverbSize" label="SIZE" :min="0.1" :max="6" :default="2" :format="fmtSec" color="success" />
           <Knob v-model="s.reverbDecay" label="DECAY" :min="0.5" :max="10" :default="3" :format="fmtNum" color="success" />
           <Knob v-model="s.reverbMix" label="MIX" :default="0" :format="fmtPct" color="success" />
-        
-            </div>
-          </div>
         </div>
       </section>
     </div>
@@ -651,6 +694,10 @@ function doReset() {
 }
 .module.wide {
   flex-basis: 100%;
+}
+/* the TUNER keeps its size: its history strip is a fixed width, wherever the row ends */
+.panel .module.tuner-module {
+  flex: 0 0 auto;
 }
 /* FX: its four groups side by side (wrapping in a narrow slot), each with its own small label */
 .fx-groups {

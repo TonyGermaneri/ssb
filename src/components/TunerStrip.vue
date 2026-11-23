@@ -205,11 +205,11 @@ onBeforeUnmount(() => {
   display: flex;
   gap: 6px;
   align-items: stretch;
-  min-width: 220px;
 }
+/* a fixed size: the module never grows or shrinks with the row it lands in */
 .ekg {
-  flex: 1;
-  min-width: 120px;
+  flex: none;
+  width: 190px;
   height: 52px;
   border-radius: 3px;
   border: 1px solid #000;
@@ -219,7 +219,7 @@ onBeforeUnmount(() => {
   display: flex;
   flex-direction: column;
   gap: 3px;
-  width: 76px;
+  width: 92px;
 }
 .read {
   display: flex;
