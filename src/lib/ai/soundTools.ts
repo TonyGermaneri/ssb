@@ -15,6 +15,8 @@ import { routedSoundHost } from './pageSound'
 import { TabSoundFiles } from './tabSound'
 import { restorable } from './tabKeep'
 import { splitTags } from '../tags'
+import { resampleBy, retuneShift } from '../play/tuner'
+import { noteOf } from './analysis'
 import { inNative } from '../../native/bridge'
 import { defaultSoundSettings, errorMessage, type SoundSettings } from './types'
 
@@ -96,6 +98,8 @@ export interface MakeSoundInput {
   root_note?: number
   /** words to sing (a model that sings: ACE-Step) */
   lyrics?: string
+  /** the TUNER's AUTO: the clip retuned onto this note as it arrives (null: the nearest semitone) -- lib/play/tuner.ts */
+  tune?: { to: number | null }
 }
 
 /** A clip a sound model made, on the board as a sound. */
@@ -112,6 +116,8 @@ export interface MadeSound {
   seed: number
   elapsed: number
   notes: string[]
+  /** semitones AUTO moved it by (0: not retuned) */
+  retuned: number
 }
 
 /**
@@ -138,20 +144,32 @@ export async function makeSound(
   const shaped = await clipAsync(clip.wav, seconds + 0.5)
   if (!shaped.ok && shaped.why === 'unreadable') throw new Error('the clip came back in a form that could not be read (not a PCM WAV)')
   if (!shaped.ok) throw new Error('the clip came back silent; try another caption or seed')
-  const p = shaped.pitch
+  // AUTO (the VCO TUNER's): onto the note chosen, the audio itself resampled -- a clip with no pitch is left as it is
+  let channels = shaped.channels
+  let p = shaped.pitch
+  let retuned = 0
+  if (input.tune && p) {
+    const shift = retuneShift(p.midi, input.tune.to)
+    if (Math.abs(shift) >= 0.01) {
+      channels = resampleBy(channels, shift)
+      retuned = shift
+      const at = noteOf(p.hz * 2 ** (shift / 12))
+      p = { ...p, midi: Math.round((p.midi + shift) * 100) / 100, hz: Math.round(p.hz * 2 ** (shift / 12) * 10) / 10, name: at.name, cents: at.cents }
+    }
+  }
   const tuned = input.root_note === undefined && !!p?.steady
   const rootNote = input.root_note ?? (tuned ? Math.round(p!.midi) : 60)
   const fine = tuned ? -p!.cents : 0
   const base = (input.name?.trim() || input.prompt.trim().replace(/[,.;:].*$/, '').slice(0, 28).trim() || 'CLIP').toUpperCase()
   const name = tuned ? `${base.replace(/\s*\b[A-G]#?-?\d\b/g, '').trim()} ${p!.name}`.trim() : base
   const tags = ['generated', m.tag, ...(input.tags ?? '').split(',').map((t) => t.trim().toLowerCase())].filter(Boolean)
-  const snd = await board.addAgentSound(shaped.channels, shaped.rate, { name, tags, rootNote, fine })
+  const snd = await board.addAgentSound(channels, shaped.rate, { name, tags, rootNote, fine })
   const notes: string[] = []
   if (shaped.peakDb < -30) notes.push(`it came back quiet (peak ${shaped.peakDb} dBFS) and was raised a lot: expect some noise`)
   if (shaped.seconds < seconds * 0.4 && seconds > 2) notes.push(`most of it was silence: ${round(shaped.seconds)} s of ${seconds} s kept`)
   return {
-    snd, name, seconds: shaped.seconds, stereo: shaped.channels.length === 2, pitch: p, rootNote, fine, model: m, switched,
-    seed: clip.seed, elapsed: clip.elapsed, notes,
+    snd, name, seconds: channels[0].length / shaped.rate, stereo: channels.length === 2, pitch: p, rootNote, fine, model: m, switched,
+    seed: clip.seed, elapsed: clip.elapsed, notes, retuned,
   }
 }
 
@@ -170,17 +188,17 @@ export const VCO_SUNG_SECONDS = 10
  */
 export async function promptSlotWave(
   board: Board, agent: SoundAgent, slot: number, prompt: string, signal?: AbortSignal,
-  opts: { lyrics?: string; model?: string; negative?: string; seconds?: number } = {},
+  opts: { lyrics?: string; model?: string; negative?: string; seconds?: number; tune?: { to: number | null } } = {},
 ): Promise<MadeSound> {
   const text = prompt.trim()
   if (!text) throw new Error('say what the wave should be')
   // a sung wave gets room for its words (a line or two)
-  const { lyrics, model, negative } = opts
+  const { lyrics, model, negative, tune } = opts
   const sung = !!lyrics?.trim()
   const made = await makeSound(
     board,
     agent,
-    { prompt: text, seconds: sung ? Math.max(opts.seconds ?? 0, VCO_SUNG_SECONDS) : (opts.seconds ?? VCO_PROMPT_SECONDS), tags: 'vco', ...(model ? { model } : {}), ...(negative ? { negative_prompt: negative } : {}), ...(sung ? { lyrics } : {}) },
+    { prompt: text, seconds: sung ? Math.max(opts.seconds ?? 0, VCO_SUNG_SECONDS) : (opts.seconds ?? VCO_PROMPT_SECONDS), tags: 'vco', ...(model ? { model } : {}), ...(negative ? { negative_prompt: negative } : {}), ...(sung ? { lyrics } : {}), ...(tune ? { tune } : {}) },
     signal,
     { requireDownloaded: true },
   )

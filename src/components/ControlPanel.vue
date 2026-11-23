@@ -23,6 +23,7 @@ import { capture, CAPTURE_SECONDS } from '../audio/capture'
 import Knob from './Knob.vue'
 import Waveform from './Waveform.vue'
 import KeyMap from './KeyMap.vue'
+import TunerStrip from './TunerStrip.vue'
 
 /**
  * wide: spread across the full row (pads view); otherwise a fixed-width column (rack).
@@ -172,6 +173,13 @@ function doReset() {
           <Knob v-model="s.fine" label="FINE" :min="-100" :max="100" :step="1" :default="0" bipolar :format="fmtCents" />
           <Knob v-model="s.speed" label="SPEED" :min="0.25" :max="4" curve="log" :default="1" :format="fmtRatio" />
         </div>
+      </section>
+
+      <section class="module tuner-module" :class="{ folded: isFolded('tuner') }">
+        <h4>TUNER
+          <button class="fold" :title="isFolded('tuner') ? 'Show' : 'Fold'" @click="toggleFold('tuner')"><i /></button>
+        </h4>
+        <TunerStrip :sound="sound" :hue="hue" />
       </section>
 
       <section v-if="tableWaves" class="module" :class="{ folded: isFolded('wavetable') }">

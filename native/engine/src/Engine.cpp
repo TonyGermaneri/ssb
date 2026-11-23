@@ -168,6 +168,10 @@ struct Engine::Voice
 
     dsp::Env ampEnv, filtEnv;
     float filtPeak { 0 };            // cents
+    /** the amp envelope's level as heard: the envelope's own, but eased a few ms behind it after a knob turned
+     *  mid-note moved it (ampGliding, until it's caught up), so the change glides rather than clicks */
+    float ampNow { 0 };
+    bool ampGliding { false };
 
     // DSP state
     std::array<dsp::Biquad, 2> filt, lo, mid, hi;
@@ -727,32 +731,9 @@ struct Engine::Impl
         v.glideDur = o.glideTime;
         v.glideStart = 0;
 
-        // an SFZ region's own envelope wins over the pad's ADSR, field by field
-        v.ampEnv = { s.attack, s.decay, s.sustain, s.release };
-        if (zone)
-        {
-            if (zone->env.a) v.ampEnv.a = *zone->env.a;
-            if (zone->env.d) v.ampEnv.d = *zone->env.d;
-            if (zone->env.s) v.ampEnv.s = *zone->env.s;
-            if (zone->env.r) v.ampEnv.r = *zone->env.r;
-        }
-        v.filtEnv = { s.fAttack, s.fDecay, s.fSustain, s.fRelease };
-        v.filtPeak = s.fEnvAmount * 1200.0f;
-        if (zone && zone->filter && zone->filter->env)
-        {
-            const auto& e = *zone->filter->env;
-            v.filtEnv = { e.a, e.d, e.s, e.r };
-            v.filtPeak = e.depth;
-        }
-        // KEY on the envelopes (voice.ts keyEnv): higher notes run them faster
-        const auto keyEnv = [&v] (dsp::Env& e, float key)
-        {
-            if (key <= 0) return;
-            const float kr = (float) std::pow (2.0, key * v.glideTo / 12.0);
-            e.a /= kr; e.d /= kr; e.r /= kr;
-        };
-        keyEnv (v.ampEnv, s.envKey);
-        keyEnv (v.filtEnv, s.fEnvKey);
+        setEnvelopes (v, s, zone);
+        v.ampNow = 0;
+        v.ampGliding = false;
 
         v.kind = s.grain ? Voice::Kind::cloud : s.stretch ? Voice::Kind::stretch : Voice::Kind::sample;
         v.phaseLine.clear();
@@ -860,6 +841,39 @@ struct Engine::Impl
         v.loopStart = li * sr;
         v.loopEnd = lo * sr;
     }
+    /**
+     * A voice's amp and filter envelopes from its settings (an SFZ region's own envelope winning over the pad's ADSR,
+     * field by field; KEY running them faster for higher notes, as voice.ts keyEnv). At the note's start, and again
+     * whenever its sound is edited while it's held, so the ADSR knobs act on a sounding note (ampNow eases the change).
+     */
+    static void setEnvelopes (Voice& v, const Settings& s, const Zone* zone) noexcept
+    {
+        v.ampEnv = { s.attack, s.decay, s.sustain, s.release };
+        if (zone)
+        {
+            if (zone->env.a) v.ampEnv.a = *zone->env.a;
+            if (zone->env.d) v.ampEnv.d = *zone->env.d;
+            if (zone->env.s) v.ampEnv.s = *zone->env.s;
+            if (zone->env.r) v.ampEnv.r = *zone->env.r;
+        }
+        v.filtEnv = { s.fAttack, s.fDecay, s.fSustain, s.fRelease };
+        v.filtPeak = s.fEnvAmount * 1200.0f;
+        if (zone && zone->filter && zone->filter->env)
+        {
+            const auto& e = *zone->filter->env;
+            v.filtEnv = { e.a, e.d, e.s, e.r };
+            v.filtPeak = e.depth;
+        }
+        const auto keyEnv = [&v] (dsp::Env& e, float key)
+        {
+            if (key <= 0) return;
+            const float kr = (float) std::pow (2.0, key * v.glideTo / 12.0);
+            e.a /= kr; e.d /= kr; e.r /= kr;
+        };
+        keyEnv (v.ampEnv, s.envKey);
+        keyEnv (v.filtEnv, s.fEnvKey);
+    }
+
     /** a pad's tail after its loop, in frames (0: its loop ends at END) */
     static double padTail (const Voice& v) noexcept { return v.padLoop ? v.clipOut - v.loopEnd : 0.0; }
 
@@ -1659,6 +1673,15 @@ struct Engine::Impl
                     const auto& s = v.s();
                     v.kRate = knobRate (s);
                     v.speed = s.speed;
+                    // the ADSR (and filter envelope) followed while it's held, before any release is under way or
+                    // scheduled (REPEAT's end): the release takes RELEASE as it is at note-off
+                    if (! std::isfinite (v.releaseT))
+                    {
+                        const auto was = v.ampEnv;
+                        setEnvelopes (v, s, v.z());
+                        if (was.a != v.ampEnv.a || was.d != v.ampEnv.d || was.s != v.ampEnv.s || was.r != v.ampEnv.r)
+                            v.ampGliding = true;
+                    }
                     if (v.zone < 0 && v.sample)
                     {
                         // clip edits move the loop of a sounding pad
@@ -2360,6 +2383,8 @@ struct Engine::Impl
         const float* chR = smp.channels.size() > 1 ? smp.channels[1].data() : chL;
         const auto frames = (double) smp.frames();
         const double dt = 1.0 / engine.rate;
+        // (the amp envelope eased over ~3 ms: a knob turned mid-note glides)
+        const float ampEase = 1.0f - (float) std::exp (-1.0 / (0.003 * engine.rate));
         const double srRatio = smp.rate / engine.rate;
         const float velGain = s.volume * (1.0f - s.velAmount + s.velAmount * v.velocity)
                             * (float) std::pow (10.0, s.volKey * v.glideTo / 12.0 / 20.0);   // K>VOL
@@ -2534,7 +2559,15 @@ struct Engine::Impl
             }
 
             // amp envelope, filter, EQ
-            const float amp = v.ampEnv.at (v.t, v.releaseT);
+            const float envNow = v.ampEnv.at (v.t, v.releaseT);
+            if (v.ampGliding)
+            {
+                v.ampNow += (envNow - v.ampNow) * ampEase;
+                if (std::abs (envNow - v.ampNow) < 1e-4f) v.ampGliding = false;
+            }
+            else
+                v.ampNow = envNow;
+            const float amp = v.ampNow;
             xl *= amp; xr *= amp;
             const bool svf = s.svfType && ! v.zoneFilter;
             const bool oneSide = v.monoSource && ! svf;   // Granulator III's filter is stereo (its sides can differ)

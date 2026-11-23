@@ -213,13 +213,14 @@ export const useGarden = defineStore('garden', () => {
             seed: plan.seed,
             name: takeName(plan.prompt),
             tags: `garden, ${TAKE_TAG}`,
+            ...tuneFor(slot),
             ...(sung ? { lyrics: await sungLyrics(board.selectedPatch?.slots.indexOf(slot) ?? -1, plan.prompt) } : {}),
           },
           ctl.signal,
           { requireDownloaded: true },
         )
         soundId = made.snd.id
-        run.note = `${made.model.label} · ${made.elapsed} s`
+        run.note = `${made.model.label} · ${made.elapsed} s${retuneNote(made)}`
       }
       if (ctl.signal.aborted) return board.dropTakes([soundId])
       // how long it took, for the next one's estimate (a running average)
@@ -592,8 +593,9 @@ export const useGarden = defineStore('garden', () => {
       return { sent, lyrics, model: 'SKETCH', name: snd.settings.name, seconds: clipSecondsOf(g), tune: '' }
     }
     const negative = negativeFor(g?.negative ?? '', sings ? `${sent}, singing` : sent) || undefined
-    const made = await ai.promptSlotWave(i, sent, signal, { model: id, negative, seconds: clipSecondsOf(g), ...(lyrics ? { lyrics } : {}) })
-    return { sent, lyrics, model: made.model.label, name: made.name, seconds: made.seconds, tune: made.pitch?.steady ? `in tune at ${made.pitch.name}` : '' }
+    const slotNow = slotOf(i)
+    const made = await ai.promptSlotWave(i, sent, signal, { model: id, negative, seconds: clipSecondsOf(g), ...(slotNow ? tuneFor(slotNow) : {}), ...(lyrics ? { lyrics } : {}) })
+    return { sent, lyrics, model: made.model.label, name: made.name, seconds: made.seconds, tune: `${made.pitch?.steady ? `in tune at ${made.pitch.name}` : ''}${retuneNote(made)}`.replace(/^ · /, '') }
   }
 
   // ── GROW (the rack's header): a whole set growing at once ──
@@ -631,6 +633,15 @@ export const useGarden = defineStore('garden', () => {
     g.fade = Math.round(Math.exp(Math.log(0.03) + Math.random() * (Math.log(Math.min(4, FADE_MAX)) - Math.log(0.03))) * 1000) / 1000
     if (model !== DEFAULT_GARDEN_MODEL) g.model = model
     setOn(i, true)
+  }
+
+  /** the VCO TUNER's AUTO, for a clip made for `slot`: retuned onto its note (or the nearest semitone) as it arrives */
+  const tuneFor = (slot: PatchSlot) => (slot.layer.settings.tunerAuto ? { tune: { to: slot.layer.settings.tunerNote ?? null } } : {})
+  /** what AUTO did to a clip, for the status lines */
+  const retuneNote = (made: { retuned: number; pitch: { name: string } | null }) => {
+    if (!made.retuned) return ''
+    const c = Math.round(made.retuned * 100)
+    return ` · AUTO ${c > 0 ? '+' : ''}${Math.abs(c) >= 100 ? `${(c / 100).toFixed(2)} st` : `${c}¢`} → ${made.pitch?.name ?? ''}`
   }
 
   /** a clip made from the old words: let go, the next is made from the new */

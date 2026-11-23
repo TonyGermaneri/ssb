@@ -798,6 +798,109 @@ TEST ("engine: a grain cloud plays grains around GRAIN POS at the note's pitch, 
     CHECK (rig.engine.activeVoices() == 0);
 }
 
+TEST ("engine: grains follow the ADSR -- the attack ramps, the decay settles on SUSTAIN, the release fades over its length")
+{
+    for (const bool stretch : { false, true })
+    {
+        Rig rig;
+        // 4 s of 220 Hz, held (REPEAT ∞): ATTACK 0.5 s, DECAY 0.3 s to SUSTAIN 0.5, RELEASE 0.6 s
+        rig.add ("a", sine (220, 4.0), [stretch] (auto& s) {
+            if (stretch) s.stretch = true; else cloud (s, 20.0f);
+            s.repeat = 0; s.mode = ssb::TriggerMode::hold;
+            s.attack = 0.5f; s.decay = 0.3f; s.sustain = 0.5f; s.release = 0.6f;
+        });
+        rig.commit();
+        rig.press ("a");
+        rig.render (2.0);
+        const double early = rig.rms (0.05, 0.15);    // a fifth of the way up the attack
+        const double peak = rig.rms (0.45, 0.55);     // the top of the attack
+        const double held = rig.rms (1.4, 1.9);       // on SUSTAIN
+        CHECK (early < 0.45 * peak);
+        CHECK (held > 0.35 * peak && held < 0.7 * peak);
+        rig.engine.post (ssb::Command::make (ssb::Command::Type::release, "a"));
+        rig.render (1.2);
+        // (each render starts its own buffer: times from the note-off)
+        const double releasing = rig.rms (0.2, 0.35);  // a third of the way through the release
+        CHECK (releasing > 0.2 * held);               // not cut off at the note-off...
+        CHECK (releasing < 0.85 * held);              // ...but falling
+        CHECK (rig.rms (0.9, 1.2) < 1e-3);            // and gone once the release is over
+    }
+}
+
+TEST ("engine: grains played from the keyboard follow the ADSR, as the patch's main VCO and as a linked one")
+{
+    const auto adsr = [] (ssb::Settings& s) {
+        cloud (s, 20.0f);
+        s.rootNote = 57; s.repeat = 0;
+        s.attack = 0.5f; s.decay = 0.3f; s.sustain = 0.5f; s.release = 0.6f;
+    };
+    for (const bool linked : { false, true })
+    {
+        Rig rig;
+        auto& main = rig.add ("main", sine (220, 4.0), [&] (auto& s) {
+            if (linked) { s.rootNote = 57; s.volume = 0; s.release = 0.01f; }   // silent: VCO 2 is what's heard
+            else adsr (s);
+        });
+        if (linked)
+        {
+            rig.add ("vco2", sine (220, 4.0), adsr);
+            ssb::Link link;
+            link.index = 1;
+            link.soundId = "vco2";
+            link.audible = true;
+            main.links.push_back (link);
+        }
+        rig.set ("play", true);
+        rig.set ("playable", "main");
+        rig.commit();
+        rig.render (2.0, { on (0.0, 57) });
+        const double early = rig.rms (0.05, 0.15);
+        const double peak = rig.rms (0.45, 0.55);
+        const double held = rig.rms (1.4, 1.9);
+        CHECK (peak > 0.01);
+        CHECK (early < 0.45 * peak);
+        CHECK (held > 0.35 * peak && held < 0.7 * peak);
+        rig.render (1.2, { off (0.0, 57) });
+        const double releasing = rig.rms (0.2, 0.35);
+        CHECK (releasing > 0.2 * held);
+        CHECK (releasing < 0.85 * held);
+        CHECK (rig.rms (0.9, 1.2) < 1e-3);
+    }
+}
+
+TEST ("engine: the ADSR knobs act on a held note -- SUSTAIN turned mid-note moves it, RELEASE turned before note-off is the one used")
+{
+    for (const bool grains : { true, false })
+    {
+        Rig rig;
+        rig.add ("a", sine (220, 6.0), [grains] (auto& s) {
+            if (grains) cloud (s, 20.0f);
+            s.repeat = 0; s.mode = ssb::TriggerMode::hold;
+            s.attack = 0.05f; s.decay = 0.1f; s.sustain = 0.25f; s.release = 0.1f;
+        });
+        rig.commit();
+        rig.press ("a");
+        rig.render (1.0);
+        const double low = rig.rms (0.5, 0.9);
+        // SUSTAIN up to 1, and RELEASE to 1 s, while it's held
+        const auto edit = [&rig] (float sustain, float release) {
+            auto next = std::make_shared<ssb::Sound> (*rig.sounds["a"]);
+            next->s.sustain = sustain;
+            next->s.release = release;
+            rig.sounds["a"] = next;
+            rig.commit();
+        };
+        edit (1.0f, 1.0f);
+        rig.render (1.0);
+        const double high = rig.rms (0.3, 0.9);
+        CHECK (high > 3.0 * low);                         // a quarter of the level, then all of it
+        rig.engine.post (ssb::Command::make (ssb::Command::Type::release, "a"));
+        rig.render (1.5);
+        CHECK (rig.rms (0.3, 0.45) > 0.3 * high);          // the new 1 s release: still well up after 0.3 s
+        CHECK (rig.rms (1.2, 1.5) < 1e-3);                 // and gone after it
+    }
+}
+
 // ---------------------------------------------------------------------------------- the PROMPT GARDEN's stitch
 
 namespace

@@ -39,3 +39,26 @@ export function scheduleRelease(p: AudioParam, t0: number, tr: number, e: Env, p
   p.linearRampToValueAtTime(base, end)
   return end
 }
+
+export const sameEnv = (x: Env, y: Env) => x.a === y.a && x.d === y.d && x.s === y.s && x.r === y.r
+
+/**
+ * A held note's envelope moved to `e` while it sounds (its knobs turned): from the level it's at now (by `was`), on
+ * through what's left of `e`'s attack and decay, else onto `e`'s sustain (a short glide, no click). The release isn't
+ * scheduled here: it takes the envelope as it is at note-off.
+ */
+export function retargetEnv(p: AudioParam, t0: number, now: number, was: Env, e: Env, peak: number, base = 0) {
+  const t = Math.max(0, now - t0)
+  const level = envLevel(t, was)
+  p.cancelScheduledValues(now)
+  p.setValueAtTime(base + peak * level, now)
+  const decayEnd = e.a + Math.max(e.d, MIN_DECAY)
+  if (t < e.a) {
+    p.linearRampToValueAtTime(base + peak, t0 + e.a)
+    p.linearRampToValueAtTime(base + peak * e.s, t0 + decayEnd)
+  } else if (t < decayEnd) {
+    p.linearRampToValueAtTime(base + peak * e.s, t0 + decayEnd)
+  } else {
+    p.linearRampToValueAtTime(base + peak * e.s, now + 0.02)
+  }
+}

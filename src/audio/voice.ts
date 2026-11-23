@@ -5,7 +5,7 @@ import {
 import { lfoConfig, LfoSource } from './lfo'
 import { isSvfType, type SvfType } from './svfMath'
 import type { ToSvf } from './grains.worklet'
-import { scheduleAttack, scheduleRelease, type Env } from './envelope'
+import { retargetEnv, sameEnv, scheduleAttack, scheduleRelease, type Env } from './envelope'
 import { getImpulse } from './impulse'
 import { grainNode, grainsLoaded, loadGrains, tableNode, type GrainNode, type TableNode } from './grains'
 import { tableCount, tableCycleBuffer, tablePos } from './wavetable'
@@ -182,6 +182,8 @@ export class Voice {
   playing = true
   /** when the release starts (Infinity until note-off / scheduled end) */
   releaseTime = Infinity
+  /** its envelopes are scheduled (the note has started): knobs turned from here on move them (followEnvelopes) */
+  private envLive = false
   readonly marks: GrainMark[] = []
 
   private clip: ClipBounds
@@ -425,6 +427,7 @@ export class Voice {
     scheduleAttack(this.env.gain, this.t0, this.ampEnv, 1)
     this.fenvCut.gain.value = this.filtPeak
     scheduleAttack(this.fenvSrc.offset, this.t0, this.filtEnv, 1)
+    this.envLive = true
     if (Number.isFinite(this.endTime)) this.releaseAt(Math.max(this.t0, this.endTime - this.ampEnv.r))
     if (this.kind === 'cloud' || this.kind === 'stretch') this.startGrains()
   }
@@ -467,6 +470,29 @@ export class Voice {
     if (st && t >= st.t) return Math.min(clipOut, st.pos + (t - st.t) * this.tapeRate(this.glide.to))
     const { loopIn, loopOut } = this.clip
     return x < loopOut ? x : loopIn + ((x - loopOut) % Math.max(1e-6, loopOut - loopIn))
+  }
+
+  /**
+   * The ADSR knobs (and the filter envelope's) followed while the note is held: turned mid-note, what's left of the
+   * attack and decay is rebuilt, or the level glides to the new SUSTAIN (envelope.ts retargetEnv). Before the
+   * release only -- the release takes RELEASE as it is at note-off. A note with a release already scheduled (REPEAT's
+   * end) keeps the envelope it has.
+   */
+  private followEnvelopes(now: number) {
+    if (!this.envLive || this.releaseTime !== Infinity || now < this.t0) return
+    const s = this.settings
+    const amp = keyEnv({ a: s.attack, d: s.decay, s: s.sustain, r: s.release, ...this.zone?.env }, s.envKey, this.keySemis)
+    if (!sameEnv(amp, this.ampEnv)) {
+      retargetEnv(this.env.gain, this.t0, now, this.ampEnv, amp, 1)
+      this.ampEnv = amp
+    }
+    if (!this.zone?.filter?.env) {
+      const filt = keyEnv({ a: s.fAttack, d: s.fDecay, s: s.fSustain, r: s.fRelease }, s.fEnvKey, this.keySemis)
+      if (!sameEnv(filt, this.filtEnv)) {
+        retargetEnv(this.fenvSrc.offset, this.t0, now, this.filtEnv, filt, 1)
+        this.filtEnv = filt
+      }
+    }
   }
 
   /** Post-envelope, post-filter, post-ring-modulator signal: what this voice feeds a patch's matrix as a VCO. */
@@ -839,6 +865,7 @@ export class Voice {
     if (this.disposed) return
     const s = this.settings
     const now = this.ctx.currentTime
+    this.followEnvelopes(now)
     const set = (p: AudioParam, v: number) => (immediate ? (p.value = v) : p.setTargetAtTime(v, now, RAMP))
     // K>VOL: dB an octave from ROOT
     const keyGain = Math.pow(10, ((s.volKey ?? 0) * this.keySemis) / 12 / 20)

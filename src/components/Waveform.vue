@@ -331,6 +331,37 @@ function drawTable(g: CanvasRenderingContext2D, W: number, t: { buf: AudioBuffer
 
 // ── flat ─────────────────────────────────────────────────────────────────────────
 
+/**
+ * The grains' layer: one canvas the size of the view, cleared and set to the view's own transform, that every note's
+ * grains are drawn on with ordinary (source-over) blending -- light added to light ('lighter', screen) turned a dense
+ * cloud, many notes' grains on top of each other, white.
+ */
+let grainCanvas: HTMLCanvasElement | null = null
+function grainLayer(g: CanvasRenderingContext2D): CanvasRenderingContext2D {
+  const c = (grainCanvas ??= document.createElement('canvas'))
+  if (c.width !== g.canvas.width || c.height !== g.canvas.height) {
+    c.width = g.canvas.width
+    c.height = g.canvas.height
+  }
+  const lg = c.getContext('2d')!
+  lg.setTransform(1, 0, 0, 1, 0, 0)
+  lg.clearRect(0, 0, c.width, c.height)
+  lg.setTransform(g.getTransform())
+  lg.globalAlpha = 1
+  lg.globalCompositeOperation = 'source-over'
+  return lg
+}
+/** the most of the view the grains ever cover: the waveform always shows through */
+const GRAIN_COVER = 0.7
+function overlayGrains(g: CanvasRenderingContext2D, lg: CanvasRenderingContext2D) {
+  g.save()
+  g.setTransform(1, 0, 0, 1, 0, 0)
+  g.globalAlpha = GRAIN_COVER
+  g.globalCompositeOperation = 'source-over'
+  g.drawImage(lg.canvas, 0, 0)
+  g.restore()
+}
+
 function draw2d(g: CanvasRenderingContext2D, W: number, p: Float32Array | undefined) {
   const th = board.theme
   // grid
@@ -431,6 +462,10 @@ function draw2d(g: CanvasRenderingContext2D, W: number, p: Float32Array | undefi
   if (!list.length) return
   const now = clock.value
 
+  // every note's grains on a layer of their own, then laid over the waveform at a capped opacity (GRAIN_COVER):
+  // where they pile on the colour deepens, never adding up to white as light added to light would
+  const lg = grainLayer(g)
+  const labelXs: (number | null)[] = []
   list.forEach((info, i) => {
     const { voice } = info
     const { hue, vel } = voiceColor(info, i)
@@ -442,8 +477,6 @@ function draw2d(g: CanvasRenderingContext2D, W: number, p: Float32Array | undefi
     // loud (window level × velocity), its hue turned by its pitch (JITTER), lit while it sounds and fading
     // for a moment after, so even one-sample grains show
     if (marks.length) {
-      // light adds up: where grains pile on, the cloud glows; the waveform stays readable under a thin one
-      g.globalCompositeOperation = 'lighter'
       const { base, seen, sounding, dim } = grainsNow(marks, now)
       let xs = 0
       for (const m of seen) {
@@ -455,32 +488,41 @@ function draw2d(g: CanvasRenderingContext2D, W: number, p: Float32Array | undefi
         const yc = H / 2 + m.pan * (H / 2 - 5)
         const h = Math.max(3, (H - 6) * m.gain * (0.3 + 0.7 * vel))
         const gh = hue + (Math.log2(m.rate) - base) * 12 * 18
-        g.globalAlpha = fade * dim * (live ? 0.75 : 0.3)
-        g.fillStyle = hsl(gh, 95, m.reverse ? 42 : 45 + 20 * vel)
-        g.fillRect(x0, yc - h / 2, w, h)
+        lg.globalAlpha = fade * dim * (live ? 0.55 : 0.22)
+        lg.fillStyle = hsl(gh, 95, m.reverse ? 42 : 45 + 20 * vel)
+        lg.fillRect(x0, yc - h / 2, w, h)
         if (m.reverse) {
           // reversed: a notch pointing back at the grain's start
-          g.fillStyle = hsl(gh, 95, 80)
-          g.beginPath()
-          g.moveTo(x0 + w, yc - 3)
-          g.lineTo(x0 + w - 4, yc)
-          g.lineTo(x0 + w, yc + 3)
-          g.fill()
+          lg.fillStyle = hsl(gh, 95, 80)
+          lg.beginPath()
+          lg.moveTo(x0 + w, yc - 3)
+          lg.lineTo(x0 + w - 4, yc)
+          lg.lineTo(x0 + w, yc + 3)
+          lg.fill()
         }
         if (live && sounding <= 12 && m.dur > 0.012) {
           // a few long grains: each one's own playhead, sweeping through it
           const phase = (now - m.when) / m.dur
           const head = m.reverse ? x0 + w - w * phase : x0 + w * phase
-          g.globalAlpha = 0.8
-          g.fillStyle = '#ffffff'
-          g.fillRect(head - 0.5, yc - h / 2, 1, h)
+          lg.globalAlpha = 0.8
+          lg.fillStyle = '#ffffff'
+          lg.fillRect(head - 0.5, yc - h / 2, 1, h)
         }
         xs += x0 + w / 2
       }
-      g.globalAlpha = 1
-      g.globalCompositeOperation = 'source-over'
+      lg.globalAlpha = 1
       if (seen.length) labelX = xs / seen.length
     }
+
+    labelXs[i] = labelX
+  })
+  overlayGrains(g, lg)
+
+  list.forEach((info, i) => {
+    const { voice } = info
+    const { hue, vel } = voiceColor(info, i)
+    const toX = (sec: number) => (sec / voice.bufferDuration) * W
+    let labelX = labelXs[i] ?? null
 
     // the transport: tape, stretch and SFZ voices each have one
     const pos = voice.positionAt(now)
@@ -534,6 +576,19 @@ function drawIso(g: CanvasRenderingContext2D, W: number, p: Float32Array | undef
     g.moveTo(p0[0], p0[1])
     g.lineTo(p1[0], p1[1])
     g.stroke()
+  }
+  const polyOn = (c: CanvasRenderingContext2D, pts: Pt[]) => {
+    c.beginPath()
+    c.moveTo(pts[0][0], pts[0][1])
+    for (let k = 1; k < pts.length; k++) c.lineTo(pts[k][0], pts[k][1])
+    c.closePath()
+    c.fill()
+  }
+  const lineOn = (c: CanvasRenderingContext2D, p0: Pt, p1: Pt) => {
+    c.beginPath()
+    c.moveTo(p0[0], p0[1])
+    c.lineTo(p1[0], p1[1])
+    c.stroke()
   }
   /** a stretch of the floor, t0..t1 across its whole depth */
   const floor = (t0: number, t1: number) => poly([at(t0, 0, -1), at(t1, 0, -1), at(t1, 1, -1), at(t0, 1, -1)])
@@ -628,6 +683,9 @@ function drawIso(g: CanvasRenderingContext2D, W: number, p: Float32Array | undef
   const list = voices.value
   if (!list.length) return
   const now = clock.value
+  // every note's grains on a layer of their own, laid over at a capped opacity (as the flat view's)
+  const lg = grainLayer(g)
+  const labelXs: (number | null)[] = []
   list.forEach((info, i) => {
     const { voice } = info
     const { hue, vel } = voiceColor(info, i)
@@ -638,7 +696,6 @@ function drawIso(g: CanvasRenderingContext2D, W: number, p: Float32Array | undef
     // grains: glassy slabs standing on the floor over the stretch each plays, at its side's depth (left at the back,
     // where a stereo sample's left wall is), as tall as it is loud, lit while they sound and fading after
     if (marks.length) {
-      g.globalCompositeOperation = 'lighter'
       const { base, seen, sounding, dim } = grainsNow(marks, now)
       let ts = 0
       for (const m of seen) {
@@ -650,30 +707,39 @@ function drawIso(g: CanvasRenderingContext2D, W: number, p: Float32Array | undef
         const d = 0.5 + m.pan * 0.48
         const top = -1 + Math.max(0.12, 1.9 * m.gain * (0.3 + 0.7 * vel))
         const gh = hue + (Math.log2(m.rate) - base) * 12 * 18
-        g.globalAlpha = fade * dim * (live ? 0.35 : 0.12)
-        g.fillStyle = hsl(gh, 95, 50)
-        poly([at(t0, d - 0.08, -1), at(t1, d - 0.08, -1), at(t1, d + 0.08, -1), at(t0, d + 0.08, -1)])
-        g.globalAlpha = fade * dim * (live ? 0.28 : 0.1)
-        g.fillStyle = hsl(gh, 95, m.reverse ? 42 : 45 + 20 * vel)
-        poly([at(t0, d, -1), at(t1, d, -1), at(t1, d, top), at(t0, d, top)])
-        g.globalAlpha = fade * dim * (live ? 0.9 : 0.35)
-        g.strokeStyle = hsl(gh, 95, 70)
-        g.lineWidth = 1
-        line(at(t0, d, top), at(t1, d, top))
+        lg.globalAlpha = fade * dim * (live ? 0.35 : 0.12)
+        lg.fillStyle = hsl(gh, 95, 50)
+        polyOn(lg, [at(t0, d - 0.08, -1), at(t1, d - 0.08, -1), at(t1, d + 0.08, -1), at(t0, d + 0.08, -1)])
+        lg.globalAlpha = fade * dim * (live ? 0.28 : 0.1)
+        lg.fillStyle = hsl(gh, 95, m.reverse ? 42 : 45 + 20 * vel)
+        polyOn(lg, [at(t0, d, -1), at(t1, d, -1), at(t1, d, top), at(t0, d, top)])
+        lg.globalAlpha = fade * dim * (live ? 0.9 : 0.35)
+        lg.strokeStyle = hsl(gh, 95, 70)
+        lg.lineWidth = 1
+        lineOn(lg, at(t0, d, top), at(t1, d, top))
         if (live && sounding <= 12 && m.dur > 0.012) {
           const phase = (now - m.when) / m.dur
           const head = m.reverse ? t1 - (t1 - t0) * phase : t0 + (t1 - t0) * phase
-          g.globalAlpha = 0.8
-          g.strokeStyle = '#ffffff'
-          g.lineWidth = 1
-          line(at(head, d, -1), at(head, d, top))
+          lg.globalAlpha = 0.8
+          lg.strokeStyle = '#ffffff'
+          lg.lineWidth = 1
+          lineOn(lg, at(head, d, -1), at(head, d, top))
         }
         ts += (t0 + t1) / 2
       }
-      g.globalAlpha = 1
-      g.globalCompositeOperation = 'source-over'
+      lg.globalAlpha = 1
       if (seen.length) labelX = at(ts / seen.length, 1, 1)[0]
     }
+
+    labelXs[i] = labelX
+  })
+  overlayGrains(g, lg)
+
+  list.forEach((info, i) => {
+    const { voice } = info
+    const { hue, vel } = voiceColor(info, i)
+    const toT = (sec: number) => sec / voice.bufferDuration
+    let labelX = labelXs[i] ?? null
 
     // the transport: a lit curtain across the floor, its front edge bright
     const pos = voice.positionAt(now)

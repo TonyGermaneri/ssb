@@ -265,6 +265,10 @@ export interface SoundSettings {
   fine: number // cents -100..100
   speed: number // 0.25..4
   timeMode: TimeMode
+  /** the TUNER's note (MIDI, A-1..C9: lib/play/tuner.ts); unset: NEAREST, whichever note it's closest to */
+  tunerNote?: number
+  /** the TUNER's AUTO: each clip the VCO's garden or wave prompt makes is retuned onto tunerNote as it arrives */
+  tunerAuto?: boolean
   // clip
   clipIn: number // 0..1 of duration: START
   clipOut: number // 0..1 of duration: END

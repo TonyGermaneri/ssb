@@ -320,6 +320,30 @@ describe('the sound tools', () => {
     // no words, no clip
     await expect(promptSlotWave(board as never, agent, 0, '   ')).rejects.toThrow(/say what the wave should be/)
   })
+  it('the TUNER\'s AUTO retunes a new clip as it arrives: the audio resampled onto the note, no pitch left alone', async () => {
+    // the stand-in's clip: a held G#3, 21 cents flat
+    const plain = setup(fakeHost({ loaded: 'stable-audio-3-small-music-q8', downloaded: true }))
+    const as = await promptSlotWave(plain.board as never, plain.agent, 0, 'a held note')
+    expect(as.retuned).toBe(0)
+    expect(as.pitch?.cents).toBeLessThan(-15)
+    // NEAREST: onto G#3 itself
+    const near = setup(fakeHost({ loaded: 'stable-audio-3-small-music-q8', downloaded: true }))
+    const n = await promptSlotWave(near.board as never, near.agent, 0, 'a held note', undefined, { tune: { to: null } })
+    expect(n.retuned).toBeCloseTo(0.21, 1)
+    expect(n.pitch?.name).toBe('G#3')
+    expect(Math.abs(n.pitch!.cents)).toBeLessThanOrEqual(3)
+    // C4 chosen: up to C4 (the nearest C: +4.2 semitones, not down 7.8), and the clip is that much shorter
+    const toC = setup(fakeHost({ loaded: 'stable-audio-3-small-music-q8', downloaded: true }))
+    const c = await promptSlotWave(toC.board as never, toC.agent, 0, 'a held note', undefined, { tune: { to: 60 } })
+    expect(c.retuned).toBeCloseTo(4.21, 1)
+    expect(c.pitch?.name).toBe('C4')
+    expect(c.rootNote).toBe(60)
+    expect(toC.added[0]!.channels[0].length).toBeLessThan(plain.added[0]!.channels[0].length * 0.8)
+    // the pitch it reports is the pitch it has: measured again from the retuned audio
+    const again = clipPitch(toC.added[0]!.channels[0], RATE)!
+    expect(again.name).toBe('C4')
+    expect(Math.abs(again.cents)).toBeLessThanOrEqual(3)
+  })
   it('the VCO wave prompt uses the model its VCO names, not the one loaded before', async () => {
     const f = fakeHost({ loaded: 'stable-audio-3-small-music-q8', downloaded: true })
     const { board, agent } = setup(f)
