@@ -14,11 +14,15 @@
  * Everything leans on the audio: each VCO's level swells its port and its rocks, the low end warps the nebula and
  * pulses the sun.
  */
+import cloud from '../../assets/voyage/cloud.webp'
+import orbit from './orbit.glsl?raw'
 import { MAX_ROCKS } from './field'
 import type { Sky } from './ship'
 
 export interface SpaceFrame {
   time: number
+  decade: number
+  lens: number
   /** css px to canvas px */
   px: number
   /** the ship: centre (screen units), screen units per design unit, tilt */
@@ -65,6 +69,7 @@ uniform int u_nrock;
 uniform vec4 u_wake;
 uniform vec3 u_pal[15];
 uniform float u_amt;
+uniform int u_mode;
 out vec4 o;
 
 #define TAU 6.2831853
@@ -115,7 +120,7 @@ void main() {
   vec2 warp = (vec2(noise(uv * 5.0 + t * 0.3), noise(uv * 5.0 - t * 0.27 + 9.0)) - 0.5) * 0.0035;
   vec2 back = c + q / vec2(aspect(), 1.0) + vec2(0.0021, 0.0) + warp;
   vec3 prev = texture(u_prev, back).rgb;
-  prev = max(hueTurn(prev, 0.045), 0.0) * u_keep;
+  prev = max(hueTurn(prev, u_mode == 9 ? 0.0 : 0.045), 0.0) * u_keep;
 
   vec3 e = vec3(0.0);
   // the ports: a pulse each, louder as its VCO is; blazing while it pulls
@@ -131,7 +136,7 @@ void main() {
       float fd = length(p - F.xy);
       float rad = F.z * 0.55;
       float ring = exp(-pow((fd - rad) / (0.012 + F.z * 0.02), 2.0));
-      e += dream(fd * 3.0 - t * 0.6) * ring * (1.0 - F.z / 2.2) * 1.4 * F.w;
+      e += (u_mode == 9 ? palOf(float(i), 4) : dream(fd * 3.0 - t * 0.6)) * ring * (1.0 - F.z / 2.2) * 1.4 * F.w;
       e += palOf(float(i), 4) * exp(-fd * 18.0) * max(0.0, 1.0 - F.z * 2.0) * 2.0;
     }
   }
@@ -161,14 +166,14 @@ void main() {
       float core = 1.0 - smoothstep(w * 0.55, w, abs(off));
       float band = fract(s * 9.0 * L * 2.0 + t * 2.6);
       float stripes = smoothstep(0.5, 0.0, abs(band - 0.5));
-      vec3 rb = dream(s * 1.2 - t * 0.7 + B.z);
+      vec3 rb = u_mode == 9 ? tint : dream(s * 1.2 - t * 0.7 + B.z);
       float sparkle = step(0.985, hash12(floor(vec2(s * 60.0 - t * 30.0, off * 300.0))));
       float ends = smoothstep(-0.05, 0.02, s) * (1.0 - smoothstep(1.0, 1.15, s));
       e += (rb * core * (0.5 + 1.3 * stripes) + vec3(1.0) * sparkle * core + palOf(B.x, 4) * exp(-abs(off) / w * 2.5) * 0.35) * on * ends;
     }
   }
   // the wake: rainbow bubbles streaming from the propeller, more as it turns harder
-  for (int k = 0; k < 16; k++) {
+  if (u_mode != 9) for (int k = 0; k < 16; k++) {
     float fk = float(k);
     float life = fract(t * (0.35 + u_wake.w * 0.4) + fk / 16.0);
     vec2 bp = u_wake.xy + vec2(-life * 0.75, sin(life * 9.0 + fk * 1.7) * 0.03 * (0.4 + life) + (hash12(vec2(fk, 3.0)) - 0.5) * 0.05 * life);
@@ -184,7 +189,6 @@ void main() {
 /** pass 2: the sky, the rocks, the light, the film */
 const SKY = COMMON + /* glsl */ `
 uniform sampler2D u_light;
-uniform int u_mode;
 uniform vec3 u_skyc[5];
 uniform vec4 u_look;
 uniform vec4 u_look2;
@@ -215,6 +219,7 @@ vec3 stars(vec2 p, float scale, float speed, float seed, float t, float pop) {
   vec3 c = pop > 0.5 ? dream(h * 3.0 + t * 0.02) : mix(vec3(1.0, 0.82, 0.62), vec3(0.7, 0.8, 1.0), fract(h * 13.0));
   return c * (core * 1.4 + spikes * 0.7) * mix(1.0, tw, pop * 0.8 + 0.2) * on;
 }
+${orbit}
 // a striped sun (the sixties' up high, the eighties' sliced on the horizon)
 vec3 stripedSun(vec3 col, vec2 p, vec2 sc, float R, vec3 top, vec3 bottom, float t) {
   vec2 sd = p - sc;
@@ -478,10 +483,11 @@ void main() {
   else if (u_mode == 5) col = skyAqua(p, t, A);
   else if (u_mode == 6) col = skyFlat(p, t, A);
   else if (u_mode == 7) col = skyMesh(p, t, A);
+  else if (u_mode == 9) col = orbit(p, t, A);
   else col = skyReal(p, t, A);
 
   // the far field: dim rocks drifting slower than the near
-  {
+  if (u_mode != 9) {
     vec2 q = p * 4.0 + vec2(t * 0.18, 0.0);
     vec2 id = floor(q);
     vec2 f = fract(q) - 0.5;
@@ -490,7 +496,7 @@ void main() {
       vec2 off = (hash22(id) - 0.5) * 0.4;
       float r = 0.09 + 0.12 * hash12(id + 5.0);
       float s = rockSd(f - off, r, h * 7.0, t * (h - 0.9) * 2.0);
-      vec3 rc = u_mode == 8 ? vec3(0.16, 0.15, 0.14) : ramp(h * 5.0 + 0.3) * 0.35 + u_skyc[0] * 0.4;
+      vec3 rc = u_mode >= 8 ? vec3(0.16, 0.15, 0.14) : ramp(h * 5.0 + 0.3) * 0.35 + u_skyc[0] * 0.4;
       float lit = clamp(dot(normalize(f - off + 1e-4), vec2(-0.7, -0.7)) * 0.5 + 0.5, 0.0, 1.0);
       col = mix(col, rc * (0.6 + 0.6 * lit), smoothstep(0.01, -0.01, s) * 0.85);
       if (u_look2.y < 2.5) col = mix(col, INK, smoothstep(0.012, 0.0, abs(s)) * 0.5);
@@ -579,8 +585,8 @@ void main() {
   float lum = dot(col, vec3(0.299, 0.587, 0.114));
   if (u_mode == 0) col = mix(col, vec3(lum) * vec3(1.05, 0.98, 0.85), 0.25) + vec3(0.03, 0.025, 0.0);
   else if (u_mode == 2) col *= vec3(1.06, 0.98, 0.9);
-  else if (u_mode != 8) col = mix(vec3(lum), col, 1.0 + 0.25 * u_amt);
-  if (u_mode != 8 && u_mode != 6) col = max(col, u_skyc[0] * 0.25);
+  else if (u_mode < 8) col = mix(vec3(lum), col, 1.0 + 0.25 * u_amt);
+  if (u_mode < 8 && u_mode != 6) col = max(col, u_skyc[0] * 0.25);
   // Ben-Day halftone in the mids (print eras)
   vec2 hp = rot(0.785) * frag / (5.0 * u_px);
   float dotR = sqrt(clamp(1.0 - lum, 0.0, 1.0)) * 0.55;
@@ -626,6 +632,8 @@ type Prog = { p: WebGLProgram; u: Map<string, WebGLUniformLocation | null> }
 export class Space {
   lost = false
   private gl: WebGL2RenderingContext
+  private cloud: WebGLTexture
+  private dust = new Image()
   private light: Prog
   private sky: Prog
   private tex: WebGLTexture[] = []
@@ -646,6 +654,22 @@ export class Space {
     this.half = !!gl.getExtension('EXT_color_buffer_float')
     this.light = this.program(LIGHT)
     this.sky = this.program(SKY)
+    // Keep a complete sampler even during decode or if loading fails.
+    this.cloud = gl.createTexture()!
+    gl.bindTexture(gl.TEXTURE_2D, this.cloud)
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR)
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR)
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, 1, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array([3, 6, 10, 255]))
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.MIRRORED_REPEAT)
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.MIRRORED_REPEAT)
+    this.dust.onload = () => {
+      if (this.lost) return
+      gl.bindTexture(gl.TEXTURE_2D, this.cloud)
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, this.dust)
+      gl.generateMipmap(gl.TEXTURE_2D)
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR)
+    }
+    this.dust.src = cloud
     const buf = gl.createBuffer()
     gl.bindBuffer(gl.ARRAY_BUFFER, buf)
     gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), gl.STATIC_DRAW)
@@ -713,6 +737,7 @@ export class Space {
   private common(prog: Prog, f: SpaceFrame, w: number, h: number) {
     const gl = this.gl
     gl.useProgram(prog.p)
+    gl.uniform1i(this.loc(prog, 'u_mode'), f.sky.mode)
     gl.uniform2f(this.loc(prog, 'u_res'), w, h)
     gl.uniform1f(this.loc(prog, 'u_time'), f.time)
     gl.uniform1f(this.loc(prog, 'u_px'), f.px)
@@ -760,7 +785,12 @@ export class Space {
     this.common(this.sky, f, w, h)
     gl.bindTexture(gl.TEXTURE_2D, this.tex[next])
     gl.uniform1i(this.loc(this.sky, 'u_light'), 0)
-    gl.uniform1i(this.loc(this.sky, 'u_mode'), f.sky.mode)
+    gl.activeTexture(gl.TEXTURE1)
+    gl.bindTexture(gl.TEXTURE_2D, this.cloud)
+    gl.uniform1i(this.loc(this.sky, 'u_cloud'), 1)
+    gl.uniform1f(this.loc(this.sky, 'u_decade'), f.decade)
+    gl.uniform1f(this.loc(this.sky, 'u_lens'), f.lens)
+    gl.activeTexture(gl.TEXTURE0)
     gl.uniform3fv(this.loc(this.sky, 'u_skyc'), f.skyColors.flat())
     gl.uniform4f(this.loc(this.sky, 'u_look'), f.sky.grain, f.sky.halftone, f.sky.misreg, f.sky.scanlines)
     gl.uniform4f(this.loc(this.sky, 'u_look2'), f.sky.outlines, f.sky.rocks, Math.max(0, f.warp), 0)
@@ -773,6 +803,8 @@ export class Space {
 
   dispose() {
     const gl = this.gl
+    this.dust.onload = null
+    gl.deleteTexture(this.cloud)
     for (const t of this.tex) gl.deleteTexture(t)
     for (const f of this.fbo) gl.deleteFramebuffer(f)
     gl.deleteProgram(this.light.p)

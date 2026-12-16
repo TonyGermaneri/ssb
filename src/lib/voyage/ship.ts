@@ -123,7 +123,8 @@ export function part(
  * striped sun), 2 AIRBRUSH (the seventies: soft nebulae, a gas giant, a starburst), 3 SYNTHWAVE (the eighties: a neon
  * grid floor, a sliced sun, scanlines), 4 CGI (the nineties: warp streaks, dithered gradients, a CRT), 5 AQUA (the
  * noughties: glossy gradients, bokeh), 6 FLAT (the tens: flat planets with long shadows), 7 MESH (the twenties: dark
- * mesh-gradient auroras, fine grain), 8 REAL (the thirties: black space, Earth's limb, the sun's glare).
+ * mesh-gradient auroras, fine grain), 8 REAL (the thirties: black space, Earth's limb, the sun's glare),
+ * 9 ORBIT (cinematic exteriors and the freight tug's wheelhouse).
  */
 export interface Sky {
   mode: number

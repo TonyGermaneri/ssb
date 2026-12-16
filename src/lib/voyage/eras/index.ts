@@ -15,5 +15,5 @@ import { withGarden, type Era } from '../ship'
 
 /** (each with its VCOs' GARDENs: half of each fin, withGarden) */
 export const ERAS: Era[] = [E1950, E1960, E1970, E1980, E1990, E2000, E2010, E2020, E2030].map((e) => ({ ...e, parts: withGarden(e.parts) }))
-export const DEFAULT_ERA = '1960'
+export const DEFAULT_ERA = '1980'
 export const eraOf = (id: string): Era => ERAS.find((e) => e.id === id) ?? ERAS.find((e) => e.id === DEFAULT_ERA)!

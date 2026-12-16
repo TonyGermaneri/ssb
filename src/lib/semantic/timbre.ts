@@ -12,7 +12,7 @@ export const BANDS = EDGES.length - 1
 const FLOOR_DB = -60
 
 /** in-place radix-2 FFT (re / im, length a power of two) */
-function fft(re: Float32Array, im: Float32Array) {
+export function fft(re: Float32Array, im: Float32Array) {
   const n = re.length
   for (let i = 1, j = 0; i < n; i++) {
     let bit = n >> 1

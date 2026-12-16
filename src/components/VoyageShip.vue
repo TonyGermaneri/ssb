@@ -1,10 +1,11 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
+import type { VoyageSignal } from '../lib/voyage/signal'
 import type { Sound } from '../types'
 import { lfoRouteOf, type PadControl } from '../lib/play/padControl'
 import { lfoOffset, lfoSwing } from '../lib/play/draw'
 import { pitchMultiplier, type Point } from '../lib/play/pads'
-import type { Era, Part } from '../lib/voyage/ship'
+import { LAMPS_H, type Era, type Part } from '../lib/voyage/ship'
 import { RING_COLORS, ringPattern, ringPoint, type Garden, type Ring } from '../lib/garden/garden'
 import type { PadId } from '../lib/play/padControl'
 import { waveMorph, type WaveMorph } from '../lib/waveMorph'
@@ -29,6 +30,7 @@ export interface ShipVco {
   pads: PadControl
   /** its audio level, 0..1 */
   level: () => number
+  signal: VoyageSignal
   sounding: () => boolean
   /** the clip's min / max per column (PERFORM's picture) */
   peaks: (columns: number) => Float32Array | null
@@ -67,10 +69,12 @@ const props = defineProps<{
    * one layer only (VoyageView stacks three, each its own compositing layer, so the hull's art is painted once
    * rather than every frame its parts move): the parts behind the hull, the hull, or the parts on it and the pads
    */
-  only?: 'back' | 'hull' | 'front' | 'overlay'
+  only?: 'back' | 'hull' | 'front' | 'overlay' | 'surface'
 }>()
+const surface = computed(() => props.only === 'surface')
+const displays = computed(() => props.era.parts.filter((p) => p.form === 'window' || p.form === 'lamps'))
 const layers = computed(() => (props.only === 'overlay' ? [] : props.only ? [props.only] : ['back', 'hull', 'front']))
-const defParts = computed(() => props.era.parts.filter((p) => !props.only || (props.only === 'back' ? p.back : props.only === 'front' ? !p.back : false)))
+const defParts = computed(() => surface.value ? displays.value : props.era.parts.filter((p) => !props.only || (props.only === 'back' ? p.back : props.only === 'front' ? !p.back : false)))
 const emit = defineEmits<{ hover: [Part | null]; settings: [Part, number, number]; grab: [boolean] }>()
 
 const root = ref<SVGGElement>()
@@ -89,7 +93,7 @@ const materialOpacity = computed(() => props.era.finish?.materialOpacity ?? 0.3)
 /** plain parts: no candy stripes, toon knobs, fenders or eyes (the serious eras) */
 const plain = computed(() => !!props.era.finish?.plain)
 /** windows that read as glass, not screens: a thin trace, a faint level, a small playhead */
-const subtle = computed(() => props.era.finish?.window === 'subtle')
+const subtle = computed(() => surface.value || props.era.finish?.window === 'subtle')
 /** fins' and aerials' outline colour (default: the ink) */
 const edge = computed(() => props.era.finish?.edge)
 const back = computed(() => props.era.parts.filter((p) => p.back))
@@ -318,7 +322,7 @@ const finVertical = (p: Part) => p.variant === 'wing'
 // ── the GARDEN's lamps ──
 /** the strip's layout: the seed lamp at its left end, a pip per ring beside it, then the picked ring's steps as lamps */
 function lampLayout(p: Part, rings: number, steps: number) {
-  const h = H(p)
+  const h = surface.value ? Math.min(LAMPS_H, H(p)) : H(p)
   const cy = CY(p)
   const seed = { x: p.rect[0] + h / 2, r: h * 0.26 }
   const cols = Math.ceil(Math.max(1, rings) / 2)
@@ -373,6 +377,7 @@ const lastEmit = new Map<string, number>()
 let hovered: Part | null = null
 const heldPart = ref<string | null>(null)
 const hot = ref<string | null>(null)
+const section = computed(() => props.era.parts.find((p) => p.id === (heldPart.value ?? hot.value))?.vco)
 /** a #rrggbb's hue (deg), saturation and lightness (%) */
 function hsl(hex: string): [number, number, number] {
   const [r, g, b] = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255)
@@ -405,6 +410,7 @@ function frame(dt: number, now: number) {
     set(e.hx, 'd', `M ${p.rect[0]} ${f1(my)} H ${p.rect[2]}`)
     set(e.hy, 'd', `M ${f1(mx)} ${p.rect[1]} V ${p.rect[3]}`)
     if (p.kind !== 'garden') frameComet(p, e, v, dt)
+    if (surface.value && (p.vco !== section.value || (p.form !== 'window' && p.form !== 'lamps'))) continue
     if (p.form === 'rotor') frameRotor(p, e, at, r.grainLength ?? 1, lv, on, dt, now, r.grainFreq)
     else if (p.form === 'swinger') frameSwinger(p, e, v, r, lv, now)
     else if (p.form === 'dome') frameDome(p, e, at, r.reverbMix, r.resonance, lv, now, props.beaming[p.vco])
@@ -812,7 +818,7 @@ defineExpose({ frame, root: () => root.value })
 </script>
 
 <template>
-  <g ref="root" class="ship">
+  <g ref="root" class="ship" :class="{ surface }">
     <defs>
       <TextureDefs />
       <linearGradient id="vy-gloss" x1="0" y1="0" x2="0" y2="1">
@@ -863,7 +869,7 @@ defineExpose({ frame, root: () => root.value })
     <template v-for="layer in layers" :key="layer">
       <!-- the era's own art, between the parts behind it and the parts on it -->
       <component :is="era.hull" v-if="layer === 'hull'" :era="era" />
-      <g v-for="p in layer === 'back' ? back : layer === 'front' ? front : []" v-else :key="p.id" class="part" :class="{ dormant: !vcos[p.vco] }">
+      <g v-for="p in layer === 'back' ? back : layer === 'front' ? front : displays" v-else :key="p.id" class="part" :class="{ dormant: !vcos[p.vco], visible: section === p.vco }">
         <!-- ── windows ── -->
         <template v-if="p.form === 'window'">
           <rect v-bind="windowShape(p)" :fill="pal(p).deep" />
@@ -1038,7 +1044,7 @@ defineExpose({ frame, root: () => root.value })
 
         <!-- ── the GARDEN's lamps ── -->
         <template v-else-if="p.form === 'lamps'">
-          <rect :x="p.rect[0]" :y="p.rect[1]" :width="W(p)" :height="H(p)" :rx="H(p) / 2" :fill="pal(p).deep" :stroke="ink" :stroke-width="S(5)" />
+          <rect :x="p.rect[0]" :y="p.rect[1]" :width="W(p)" :height="H(p)" :rx="surface ? 6 : H(p) / 2" :fill="pal(p).deep" :stroke="ink" :stroke-width="S(5)" />
           <template v-if="lamps(p)">
             <circle :ref="bind(p, 'seed')" :cx="lamps(p)!.L.seed.x" :cy="CY(p)" :r="lamps(p)!.L.seed.r" fill="#7dff6a" opacity="0.2" style="mix-blend-mode: screen" />
             <circle :cx="lamps(p)!.L.seed.x" :cy="CY(p)" :r="lamps(p)!.L.seed.r * 0.62" :fill="lamps(p)!.on ? '#7dff6a' : pal(p).alt" :stroke="ink" :stroke-width="S(3)" />
@@ -1076,12 +1082,12 @@ defineExpose({ frame, root: () => root.value })
     <component :is="era.overlay" v-if="era.overlay && (!only || only === 'overlay')" :era="era" class="overlay" />
 
     <!-- ── the pads themselves: each part's rectangle, over everything ── -->
-    <g v-if="!only || only === 'front'" class="hits">
+    <g v-if="!only || only === 'front' || surface" class="hits">
       <g
         v-for="p in era.parts"
         :key="p.id"
         class="hit"
-        :class="{ dormant: !vcos[p.vco], hot: hot === p.id || heldPart === p.id, lfo: autoPart(p) }"
+        :class="{ dormant: !vcos[p.vco], hot: hot === p.id || heldPart === p.id, visible: section === p.vco, lfo: autoPart(p) }"
         :data-part="p.id"
         @pointerenter="enter(p)"
         @pointerleave="leave(p)"
@@ -1093,7 +1099,12 @@ defineExpose({ frame, root: () => root.value })
         @dblclick.stop="reset(p)"
         @contextmenu.prevent.stop="(e: MouseEvent) => emit('settings', p, e.clientX, e.clientY)"
       >
-        <rect :x="p.rect[0] - 6" :y="p.rect[1] - 6" :width="W(p) + 12" :height="H(p) + 12" rx="16" class="area" :stroke="pal(p).hi" />
+        <g v-if="surface" class="legend" pointer-events="none">
+          <rect :x="p.rect[0] + 2" :y="p.rect[1] + 2" :width="W(p) - 4" :height="H(p) - 4" rx="5" :stroke="pal(p).main" stroke-opacity=".38" stroke-width="1.5" :fill="ink" :fill-opacity="p.kind === 'perform' || p.kind === 'garden' ? 0.1 : 0.75" />
+          <text :x="CX(p)" :y="p.kind === 'garden' || p.kind === 'perform' ? p.rect[1] + 19 : CY(p) + 5" text-anchor="middle" :fill="pal(p).main">{{ p.name }}</text>
+        </g>
+        <rect v-if="surface" :x="p.rect[0]" :y="p.rect[1]" :width="W(p)" :height="H(p)" rx="4" class="area" :stroke="pal(p).main" />
+        <rect v-else :x="p.rect[0] - 6" :y="p.rect[1] - 6" :width="W(p) + 12" :height="H(p) + 12" rx="16" class="area" :stroke="pal(p).hi" />
         <!-- its LFO: a comet over it (frameComet) -->
         <g v-if="p.kind !== 'garden'" class="comet-fx">
           <path :ref="bind(p, 't0')" d="M 0 0" fill="none" :stroke="pal(p).glow" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" opacity="0.25" />
@@ -1138,7 +1149,7 @@ defineExpose({ frame, root: () => root.value })
           <!-- a sprout -->
           <path d="M 0 10 L 0 -2 M 0 -1 C -2 -8 -9 -9 -11 -6 C -8 -1 -3 -1 0 -1 M 0 -3 C 2 -10 9 -11 11 -8 C 8 -3 3 -3 0 -3" fill="none" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" />
         </g>
-        <g class="tag" :transform="`translate(${p.rect[0]} ${p.rect[1] - 16})`">
+        <g v-if="!surface" class="tag" :transform="`translate(${p.rect[0]} ${p.rect[1] - 16})`">
           <rect x="0" y="-22" :width="p.name.length * 13 + 22" height="28" rx="14" :fill="ink" :stroke="pal(p).hi" stroke-width="3" />
           <text x="11" y="-2" class="tagtext" :fill="pal(p).hi">{{ p.name }}</text>
         </g>
@@ -1266,5 +1277,28 @@ defineExpose({ frame, root: () => root.value })
 }
 .mat {
   mix-blend-mode: overlay;
+}
+.surface .part,
+.surface .hit:not(.hot) .mark,
+.legend {
+  opacity: 0;
+  transition: opacity .14s;
+}
+.surface .part.visible,
+.hit.visible .legend {
+  opacity: .95;
+}
+.legend text {
+  font: 700 16px 'Courier New', monospace;
+  letter-spacing: 1.3px;
+  paint-order: stroke;
+  stroke: #061118;
+  stroke-width: 5;
+}
+.surface .hit.hot .area {
+  stroke-dasharray: none;
+}
+.surface .hit.hot .legend text {
+  opacity: .4;
 }
 </style>

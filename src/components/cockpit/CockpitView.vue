@@ -118,6 +118,7 @@ function endControl(c: ControlSpec) {
 
 // ── the screens ──
 const screenEls: (HTMLCanvasElement | null)[] = []
+const phosphorEls: (HTMLDivElement | null)[] = []
 const PHOSPHOR: Record<ScreenStyle, (vco: string) => Colors & { bg: string }> = {
   crtGreen: () => ({ line: '#7dffa0', cross: '#e9ffe9', bg: '#031408' }),
   crtAmber: () => ({ line: '#ffb43d', cross: '#fff0c8', bg: '#140902' }),
@@ -136,7 +137,13 @@ function drawScreen(i: number) {
   const sc = props.design.screens[i]
   const c = screenEls[i]
   const v = props.vcos[sc.vco]
-  if (!c || !v) return
+  if (!c) return
+  const spill = phosphorEls[i]
+  if (spill) spill.style.opacity = v ? String(props.amount * (.08 + .36*v.signal.level + .3*v.signal.attack)) : '0'
+  if (!v) {
+    if (c.width) c.width = 0
+    return
+  }
   const dpr = Math.min(1.25, window.devicePixelRatio || 1)
   const w = Math.max(1, Math.round(sc.w * fit.value.k * dpr))
   const h = Math.max(1, Math.round(sc.h * fit.value.k * dpr))
@@ -152,8 +159,26 @@ function drawScreen(i: number) {
   const r = v.pads.raw()
   const colors = { line: ph.line, cross: ph.cross }
   g.save()
-  if (sc.show === 'clip') {
+  if (sc.show === 'spectrum') {
+    const { spectrum } = v.signal
+    for (let j = 0; j < spectrum.length; j++) {
+      const height = spectrum[j]
+      g.fillStyle = colorOf(sc.vco)
+      g.fillRect((j*w)/spectrum.length, h*(1-height), Math.max(1, w/spectrum.length-dpr), h*height)
+    }
+  } else if (sc.show === 'clip') {
+    const scope = props.design.era === '1980'
+    if (scope) g.globalAlpha = .42
     drawClip(g, w, h, v.peaks(Math.min(600, Math.round(sc.w * 2))), colors)
+    if (scope) {
+      const { wave } = v.signal
+      g.beginPath()
+      for (let k = 0; k < wave.length; k++) g.lineTo(k * w / (wave.length - 1), h * (.5 - (wave[k] - 128) / 300))
+      g.globalAlpha = .24 + .76*v.signal.level
+      g.lineWidth = 1.4*dpr
+      g.strokeStyle = ph.line
+      g.stroke()
+    }
     // the playhead / where the grains fire
     const at = v.pads.pointOf('perform')
     g.fillStyle = ph.cross
@@ -408,7 +433,7 @@ const tintCss = computed(() => `rgb(${atmo.value.tint.map((v) => Math.round(v * 
         <component :is="design.back" :design="design" :skin="skin" />
 
         <!-- the screens' bezels (their pictures are canvases over them) -->
-        <g v-for="(sc, i) in design.screens" :key="`b${i}`">
+        <g v-for="(sc, i) in design.screens.filter(s => s.show !== 'spectrum')" :key="`b${i}`">
           <rect :x="sc.x - 10" :y="sc.y - 10" :width="sc.w + 20" :height="sc.h + 20" :rx="(sc.r ?? 6) + 8" :fill="skin.metal[0]" :stroke="skin.ink" :stroke-width="skin.stroke" />
           <rect :x="sc.x - 6" :y="sc.y - 6" :width="sc.w + 12" :height="sc.h + 12" :rx="(sc.r ?? 6) + 5" fill="none" :stroke="skin.metal[2]" stroke-width="1.5" opacity="0.5" />
         </g>
@@ -485,6 +510,17 @@ const tintCss = computed(() => `rgb(${atmo.value.tint.map((v) => Math.round(v * 
         <canvas :ref="(el) => (screenEls[i] = el as HTMLCanvasElement)" />
         <i class="tube" />
       </div>
+      <template v-if="design.era === '1980'">
+        <div
+          v-for="(sc, i) in design.screens" :key="`spill${i}`"
+          :ref="(el) => (phosphorEls[i] = el as HTMLDivElement)"
+          class="phosphor"
+          :style="{
+            left: `${sc.x - 48}px`, top: `${sc.y - 40}px`, width: `${sc.w + 96}px`, height: `${sc.h + 80}px`,
+            color: sc.show === 'spectrum' ? colorOf(sc.vco) : '#5bf8a9',
+          }"
+        />
+      </template>
     </div>
 
     <canvas ref="airEl" class="air" />
@@ -582,6 +618,13 @@ const tintCss = computed(() => `rgb(${atmo.value.tint.map((v) => Math.round(v * 
   }
 }
 /* a screen: its picture, behind its tube's glass (curvature, sheen, scanlines by kind) */
+.phosphor {
+  position: absolute;
+  pointer-events: none;
+  opacity: 0;
+  mix-blend-mode: screen;
+  background: radial-gradient(ellipse closest-side, transparent 15%, color-mix(in srgb, currentColor 44%, transparent) 48%, transparent);
+}
 .screen {
   position: absolute;
   overflow: hidden;

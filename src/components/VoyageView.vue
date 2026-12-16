@@ -1,11 +1,13 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, reactive, ref, shallowRef, watch } from 'vue'
-import { activeVoices, clock, getBuffer, hasAudio, readSound, SCOPE_SAMPLES, soundSounding, stitch, watchSound } from '../audio/engine'
+import { activeVoices, clock, getBuffer, hasAudio, readSound, SCOPE_SAMPLES, soundRate, soundSounding, stitch, watchSound } from '../audio/engine'
 import { useBoard } from '../stores/board'
 import { useGarden } from '../stores/garden'
 import { padControl, type PadId } from '../lib/play/padControl'
 import { setRingPoint } from '../lib/garden/garden'
-import { AudioFeed } from '../lib/play/shaders'
+import { VoyageSignal } from '../lib/voyage/signal'
+import { filmEra, FLEET, SURFACE_HELP, UNIT } from '../lib/voyage/fleet'
+import HullLighting from './voyage/HullLighting.vue'
 import { Field, MAX_ROCKS, shipPose, type Port, type Rock } from '../lib/voyage/field'
 import { PART_HELP, rgb, SHIP_BOX, type Part } from '../lib/voyage/ship'
 import { DEFAULT_ERA, eraOf, ERAS } from '../lib/voyage/eras'
@@ -26,9 +28,9 @@ import VoyageShip, { type ShipVco } from './VoyageShip.vue'
 
 /**
  * VOYAGE: the PLAY view as a voyage, full screen (VCO 1's PERFORM settings choose it). The three VCOs' pads are the
- * working parts of a ship (VoyageShip.vue) bobbing through a technicolor sky (lib/voyage/space.ts). Rocks drift past,
- * each meant for one VCO and carrying a sound from the samples list (as the list shows, filtered); when one drifts
- * near its VCO's tractor port -- the top of the bow's or the stern's dome, the bottom of midships' -- the port locks
+ * working parts of a ship (VoyageShip.vue). The cinematic renderer places them on the hull in fleet.ts. PARTS
+ * uses each era's original drawings. Rocks drift past, each carrying a sound from the filtered samples list.
+ * When one drifts near its VCO's tractor port, the port locks
  * on, pulls it in, and the VCO takes its sound, crossfaded into whatever's sounding (as the garden stitches). A VCO
  * whose garden grows catches PODS instead: its next clip, in early. After a catch a port rests (GAP) before the next.
  * A click on a rock beams it in from wherever it is.
@@ -49,12 +51,14 @@ interface Prefs {
   amount: number
   trails: number
   steady: boolean
+  parts: boolean
+  fov: number
   beams: boolean[]
   /** outside, the ship; or the COCKPIT, from the pilot's seat */
   view: 'ship' | 'cockpit'
 }
 const KEY = 'ssb:voyage'
-const DEFAULTS: Prefs = { era: DEFAULT_ERA, gap: 20, density: 0.5, fade: 3, amount: 0.85, trails: 0.6, steady: false, beams: [true, true, true], view: 'ship' }
+const DEFAULTS: Prefs = { era: DEFAULT_ERA, gap: 20, density: 0.5, fade: 3, amount: 0.85, trails: 0.6, steady: false, parts: false, fov: 54, beams: [true, true, true], view: 'ship' }
 function loadPrefs(): Prefs {
   try {
     const raw = JSON.parse(localStorage.getItem(KEY) ?? '{}')
@@ -77,15 +81,22 @@ watch(
 )
 
 // ── the ship: the era's ──
-const era = computed(() => eraOf(prefs.era))
+const fleet = ERAS.map(filmEra)
+const film = computed(() => prefs.view === 'ship' ? !prefs.parts : prefs.era === '1980')
+const era = computed(() => {
+  const e = eraOf(prefs.era)
+  return film.value ? fleet.find((x) => x.id === e.id)! : e
+})
 const PALETTES_OF = () => era.value.palettes
 /** the era's cockpit (the COCKPIT view) */
 const cockpit = computed(() => cockpitOf(era.value.id))
 /** the sky's warp when the era changes (s since) */
 let warpAt = -9
 watch(
-  () => prefs.era,
+  era,
   () => {
+    hovered.value = null
+    grabbing = false
     warpAt = t
     field.rocks = []
   },
@@ -102,9 +113,23 @@ const layerOf = (i: number): Sound | undefined => {
   return x ? board.layerSound(x.layer) : undefined
 }
 const soundingIds = computed(() => new Set(activeVoices.value.map((v) => v.soundId)))
-const feeds = [new AudioFeed(), new AudioFeed(), new AudioFeed()]
+const signals = [new VoyageSignal(), new VoyageSignal(), new VoyageSignal()]
 const scope = new Float32Array(SCOPE_SAMPLES)
-const scopeSeq = [0, 0, 0]
+const traces: (SVGPathElement | null)[] = []
+function drawTrace(i: number) {
+  const el = traces[i]
+  if (!el) return
+  const { wave } = signals[i]
+  let d = 'M0 9H80'
+  if (signals[i].level > 0.001) {
+    d = ''
+    for (let k = 0; k < 80; k++) {
+      const y = 9 - (wave[Math.floor(k * wave.length / 80)] - 128) / 16
+      d += (k ? 'L' : 'M') + k + ' ' + y.toFixed(1)
+    }
+  }
+  if (el.getAttribute('d') !== d) el.setAttribute('d', d)
+}
 
 /** min / max per column of a clip (the windows' picture), kept while it's the same */
 const peakCache = new Map<string, Float32Array>()
@@ -163,7 +188,8 @@ const vcos = computed<(ShipVco | null)[]>(() =>
     return {
       sound,
       pads: shipControls[i],
-      level: () => feeds[i].level,
+      level: () => signals[i].level,
+      signal: signals[i],
       sounding: () => soundingIds.value.has(sound.id),
       peaks: (n: number) => peaksOf(sound, n),
       bpm: () => board.bpm,
@@ -309,10 +335,14 @@ function caught(r: Pick<Rock, 'vco' | 'x' | 'y' | 'payload'>, t: number) {
 const root = ref<HTMLDivElement>()
 const canvas = ref<HTMLCanvasElement>()
 const shipWrap = ref<HTMLDivElement>()
+const hull = ref<InstanceType<typeof HullLighting>>()
 const shipBack = ref<InstanceType<typeof VoyageShip>>()
 /** where the ship rests (screen units) and its scale: its layers are drawn there; the bob moves them as a whole */
 const shipRest = computed(() => ({ x: (size.w / Math.max(1, size.h)) * 0.48, y: 0.5 }))
-const shipScale = computed(() => Math.min((0.86 * size.w) / SHIP_BOX.w, (0.78 * size.h) / SHIP_BOX.h))
+// Hold focus on the pads. A wider lens pulls the ship back along with its
+// ports and interaction targets, leaving the foreground mist closer to camera.
+const lens = computed(() => film.value && prefs.view === 'ship' ? Math.tan(54 * Math.PI / 360) / Math.tan(prefs.fov * Math.PI / 360) : 1)
+const shipScale = computed(() => Math.min(((film.value ? 0.77 : 0.86) * size.w) / SHIP_BOX.w, (0.78 * size.h) / SHIP_BOX.h) * lens.value)
 const shipPlace = computed(() => `translate(${(shipRest.value.x * size.h).toFixed(1)} ${(shipRest.value.y * size.h).toFixed(1)}) scale(${shipScale.value.toFixed(4)}) translate(0 20)`)
 const ship = ref<InstanceType<typeof VoyageShip>>()
 const labelEls: (SVGGElement | null)[] = []
@@ -352,6 +382,7 @@ function loop(now: number) {
   bobT += dt * (1 - steady)
   const A = size.w / Math.max(1, size.h)
   pose = shipPose(bobT, A)
+  if (film.value) pose.x += A * 0.055 // leave room for the drive plume
   shipK = shipScale.value
   // the bob, moved by the compositor: the ship's layers are painted where it rests and slid / turned from there
   const rest = shipRest.value
@@ -363,15 +394,11 @@ function loop(now: number) {
   // the audio, each VCO's
   for (let i = 0; i < 3; i++) {
     const s = layerOf(i)
-    if (!s) {
-      feeds[i].update(scope, false)
-      continue
-    }
-    const n = readSound(s.id, scope)
-    const fresh = n > 0 && n !== scopeSeq[i] && soundSounding(s.id)
-    if (n > 0) scopeSeq[i] = n
-    feeds[i].update(scope, fresh)
+    const seq = s ? readSound(s.id, scope) : 0
+    signals[i].update(s?.id ?? '', s && soundSounding(s.id) ? seq : 0, scope, dt, soundRate())
+    drawTrace(i)
   }
+  hull.value?.frame(t, signals)
   // the ports, where the ship has bobbed to
   const ports: Port[] = era.value.ports.map((p) => {
     const [x, y] = toScreen(p.x, p.y)
@@ -399,23 +426,17 @@ function loop(now: number) {
   shipBack.value?.frame(dt, clock.value)
   ship.value?.frame(dt, clock.value)
   // the sky
-  const lv: [number, number, number] = [feeds[0].level, feeds[1].level, feeds[2].level]
-  let bass = 0
-  let treble = 0
-  for (const f of feeds) {
-    let b = 0
-    let h = 0
-    for (let k = 0; k < 14; k++) b += f.spec[k]
-    for (let k = 80; k < 128; k++) h += f.spec[k]
-    bass = Math.max(bass, b / 14 / 255)
-    treble = Math.max(treble, h / 48 / 255)
-  }
+  const lv: [number, number, number] = [signals[0].level, signals[1].level, signals[2].level]
+  const bass = Math.max(signals[0].bass, signals[1].bass, signals[2].bass)
+  const treble = Math.max(signals[0].treble, signals[1].treble, signals[2].treble)
   const sp = space.value
   if (sp && !sp.lost) {
     const E = era.value
     const prop = toScreen(E.wake[0], E.wake[1])
     sp.frame({
       time: t,
+      decade: (Number(E.id) - 1950) / 10,
+      lens: lens.value,
       px: (canvas.value?.width ?? size.w) / Math.max(1, size.w),
       // (from the cockpit: no ship out there -- it's round you -- and no ports)
       ship: inside ? [-50, -50, 0.0001, 0] : [pose.x, pose.y, shipK / Math.max(1, size.h), pose.tilt],
@@ -444,14 +465,23 @@ function loop(now: number) {
     const k = (airEl.value?.width ?? size.w) / Math.max(1, size.w)
     air.value.frame({
       time: t,
-      sun: [(cockpit.value.sun.x / 1600) * size.w * k, (cockpit.value.sun.y / 900) * size.h * k],
+      sun: film.value
+        ? [size.w * k * (.5 + .31 * lens.value), size.h * k * (.5 - .32 * lens.value)]
+        : [(cockpit.value.sun.x / 1600) * size.w * k, (cockpit.value.sun.y / 900) * size.h * k],
       sunC: [1, 0.9, 0.72],
       dust: at.dust * prefs.amount * 0.7,
-      shafts: at.shafts * prefs.amount,
-      grain: at.grain * prefs.amount,
+      shafts: at.shafts * prefs.amount * (film.value ? 0.42 : 1),
+      grain: at.grain * prefs.amount * (film.value ? 0.17 : 1),
       emf: at.emf * prefs.amount,
-      trip: at.trip * prefs.amount,
+      trip: film.value ? 0 : at.trip * prefs.amount,
       level: Math.max(...lv),
+      fog: film.value ? {
+        amount: prefs.amount,
+        lens: lens.value,
+        model: FLEET[era.value.id],
+        pose: [pose.x, pose.y, shipK * UNIT / Math.max(1, size.h), pose.tilt],
+        power: signals.map((v) => .42 * v.level + .36 * v.bass + .65 * v.attack),
+      } : undefined,
     })
   }
   // the rocks' names
@@ -612,8 +642,13 @@ const caption = computed(() => {
     const words = g?.history[0]?.prompt
     return { head: `${PALETTES_OF()[p.vco].name} · VCO ${p.vco + 1} — ${p.name}${g?.subject ? ` · from “${g.subject}”` : ''}`, body: words && g?.on ? `now: ${words} — ${PART_HELP.garden}` : PART_HELP.garden }
   }
+  if (p && film.value) return {
+    head: `${PALETTES_OF()[p.vco].name} · VCO ${p.vco + 1} · ${p.kind.toUpperCase()}`,
+    body: SURFACE_HELP[p.kind],
+  }
   if (p) return { head: `${PALETTES_OF()[p.vco].name} · VCO ${p.vco + 1} — ${p.name} (${p.kind.toUpperCase()})`, body: PART_HELP[p.kind] }
   if (lastCatch.value) return { head: 'TRACTOR BEAM', body: lastCatch.value }
+  if (film.value) return { head: 'FLIGHT CONTROLS', body: 'hover over the hull to reveal pads · drag to play · right-click for settings · click a rock to beam it in' }
   return {
     head: 'ALL ABOARD',
     body: 'drag a part to play its pad · double-click resets · right-click for its settings · click a rock to beam it in · ✕ (top right): back to the pads',
@@ -626,13 +661,14 @@ const caption = computed(() => {
     <div
       ref="root"
       class="voyage"
-      :class="{ inside: prefs.view === 'cockpit', 'show-top': reveal.top, 'show-bottom': reveal.bottom, hinting: !!cockpitHint }"
+      :class="{ filmic: film, inside: prefs.view === 'cockpit', 'show-top': reveal.top, 'show-bottom': reveal.bottom, hinting: !!cockpitHint }"
       :style="hudVars"
       @contextmenu.prevent
       @pointermove="revealAt"
       @pointerleave="reveal.top = reveal.bottom = false"
     >
       <canvas ref="canvas" class="sky" :class="{ off: !glOk }" />
+      <div v-if="film && !glOk" class="sky still-sky" />
       <CockpitView
         v-if="prefs.view === 'cockpit'"
         :key="cockpit.era"
@@ -657,21 +693,24 @@ const caption = computed(() => {
           </g>
         </g>
       </svg>
-      <!-- the ship: three layers (the parts behind the hull, the hull, the parts on it), each painted once where the
-           ship rests and moved by the compositor as it bobs -->
+      <!-- Move the artwork and playable areas together so they stay registered as the ship banks. -->
       <div v-if="prefs.view !== 'cockpit'" ref="shipWrap" class="ship-wrap" :style="{ transformOrigin: `${shipRest.x * size.h}px ${shipRest.y * size.h}px` }">
-        <svg class="ship-layer" :viewBox="`0 0 ${size.w} ${size.h}`">
+        <HullLighting
+          v-if="film" ref="hull" :id="era.id" :x="shipRest.x * size.h" :y="shipRest.y * size.h"
+          :scale="shipScale * UNIT" :amount="prefs.amount" :beaming="beaming"
+        />
+        <svg v-else class="ship-layer" :viewBox="`0 0 ${size.w} ${size.h}`">
           <g :transform="shipPlace"><VoyageShip :key="era.id" ref="shipBack" only="back" :era="era" :vcos="vcos" :beaming="beaming" /></g>
         </svg>
-        <svg class="ship-layer" :viewBox="`0 0 ${size.w} ${size.h}`">
+        <svg v-if="!film" class="ship-layer" :viewBox="`0 0 ${size.w} ${size.h}`">
           <g :transform="shipPlace"><VoyageShip :key="era.id" only="hull" :era="era" :vcos="vcos" :beaming="beaming" /></g>
         </svg>
         <svg class="ship-layer" :viewBox="`0 0 ${size.w} ${size.h}`">
           <g :transform="shipPlace">
             <VoyageShip
-              :key="era.id"
+              :key="era.id + film"
               ref="ship"
-              only="front"
+              :only="film ? 'surface' : 'front'"
               :era="era"
               :vcos="vcos"
               :beaming="beaming"
@@ -683,7 +722,7 @@ const caption = computed(() => {
         </svg>
         <!-- the era's detail over its parts: still, so its own layer, never repainted as the parts move (it takes no
              pointer: the pads under it still do) -->
-        <svg v-if="era.overlay" class="ship-layer" :viewBox="`0 0 ${size.w} ${size.h}`">
+        <svg v-if="!film && era.overlay" class="ship-layer" :viewBox="`0 0 ${size.w} ${size.h}`">
           <g :transform="shipPlace"><VoyageShip :key="era.id" only="overlay" :era="era" :vcos="vcos" :beaming="beaming" /></g>
         </svg>
       </div>
@@ -691,7 +730,7 @@ const caption = computed(() => {
       <div v-show="prefs.view !== 'cockpit'" class="film-outside">
         <canvas ref="airEl" class="air" />
         <div class="film vignette" :style="{ opacity: cockpit.atmosphere.vignette * (0.4 + 0.6 * prefs.amount) * 0.85 }" />
-        <div class="film scan" :style="{ opacity: cockpit.atmosphere.scanlines * prefs.amount }" />
+        <div class="film scan" :style="{ opacity: film ? 0 : cockpit.atmosphere.scanlines * prefs.amount }" />
         <div class="film tint" :style="{ background: `rgb(${cockpit.atmosphere.tint.map((v) => Math.round(v * 255)).join(',')})`, opacity: 0.18 * prefs.amount }" />
         <div class="film grain" :style="{ opacity: cockpit.atmosphere.grain * prefs.amount * 0.28, backgroundImage: `url(${noiseTile})` }" />
       </div>
@@ -719,6 +758,9 @@ const caption = computed(() => {
               <em>{{ PALETTES_OF()[i].name }}{{ slots[i]?.garden?.on ? ' · GROWING' : '' }}</em>
               <span class="nm">{{ vcoName(i) }}</span>
             </span>
+            <svg v-if="film && slots[i]" class="trace" viewBox="0 0 80 18" aria-hidden="true">
+              <path :ref="(el) => (traces[i] = el as SVGPathElement | null)" fill="none" stroke="var(--c)" stroke-width="1.4" />
+            </svg>
             <button
               class="beam"
               :class="{ on: prefs.beams[i], pulling: beaming[i] }"
@@ -736,6 +778,7 @@ const caption = computed(() => {
           <Knob v-model="prefs.gap" label="GAP" :min="4" :max="60" :step="1" :default="DEFAULTS.gap" :format="(v: number) => `${Math.round(v)}s`" :size="26" title="After a catch, how long a port rests before it pulls in another" />
           <Knob v-model="prefs.density" label="FIELD" :min="0" :max="1" :default="DEFAULTS.density" :format="pct" :size="26" title="How thick the field of rocks is" />
           <Knob v-model="prefs.fade" label="XFADE" :min="0.1" :max="10" :default="DEFAULTS.fade" :format="secs" :size="26" title="How long a caught sound takes to crossfade in (a growing VCO keeps its garden's)" />
+          <Knob v-if="film && prefs.view === 'ship'" v-model="prefs.fov" label="FOV" :min="50" :max="74" :default="DEFAULTS.fov" :format="(v: number) => `${Math.round(v)}°`" :size="26" title="Camera field of view, focused on the ship" />
           <Knob v-model="prefs.amount" label="FX" :min="0" :max="1" :default="DEFAULTS.amount" :format="pct" :size="26" title="How much light, film and print there is" />
           <Knob v-model="prefs.trails" label="TRAILS" :min="0" :max="1" :default="DEFAULTS.trails" :format="pct" :size="26" title="How long the light lingers" />
           <button class="tog" :class="{ on: prefs.view === 'cockpit' }" title="COCKPIT: the voyage from the pilot's seat — every VCO's controls on the dash, the rocks coming at you (click again for the ship from outside)" @click="prefs.view = prefs.view === 'cockpit' ? 'ship' : 'cockpit'">{{ prefs.view === 'cockpit' ? 'EXTERIOR' : 'COCKPIT' }}</button>
@@ -751,7 +794,7 @@ const caption = computed(() => {
       <nav class="eras" @pointerdown.stop>
         <button class="step" title="The decade before" @click="stepEra(-1)"><v-icon size="16" icon="mdi-chevron-left" /></button>
         <button
-          v-for="e in ERAS"
+          v-for="e in film ? fleet : ERAS"
           :key="e.id"
           class="era"
           :class="{ on: e.id === era.id }"
@@ -762,6 +805,11 @@ const caption = computed(() => {
         </button>
         <button class="step" title="The decade after" @click="stepEra(1)"><v-icon size="16" icon="mdi-chevron-right" /></button>
         <span class="era-title">{{ era.title }}</span>
+        <button
+          v-if="prefs.view === 'ship'" class="era parts" :class="{ on: prefs.parts }"
+          :aria-pressed="prefs.parts" title="PARTS shows the original animated pad drawings. Click again for the cinematic ship."
+          @click="prefs.parts = !prefs.parts"
+        >PARTS</button>
       </nav>
 
       <footer class="caption" @pointerdown.stop>
@@ -845,6 +893,9 @@ const caption = computed(() => {
 }
 .sky.off {
   visibility: hidden;
+}
+.still-sky {
+  background: #03060a url('../assets/voyage/cloud.webp') center / cover;
 }
 .stage {
   position: absolute;
@@ -1359,5 +1410,116 @@ const caption = computed(() => {
   80% {
     background-position: 20px 60px;
   }
+}
+/* Low-profile instrument rails above and below the field of view. */
+.trace {
+  flex: none;
+  width: 54px;
+  height: 22px;
+  filter: drop-shadow(0 0 3px var(--c));
+}
+.parts {
+  border-left: 1px solid color-mix(in srgb, var(--hud-fg) 40%, transparent);
+  margin-left: 4px;
+  letter-spacing: 1px;
+}
+.filmic :is(.brand, .vco, .knobs, .caption, .eras) {
+  background: linear-gradient(180deg, #172228ea, #070d11ed);
+  border: 1px solid #8399a552;
+  box-shadow: inset 0 1px #ffffff0d, 0 4px 12px #02040866;
+}
+.filmic .hud {
+  gap: 8px;
+  justify-content: center;
+}
+.filmic .crew {
+  min-width: 0;
+  flex-wrap: nowrap;
+}
+.filmic .who em {
+  font: 700 10px 'Courier New', monospace;
+  letter-spacing: .7px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.filmic .tog, .filmic .exit {
+  font: 700 11px 'Courier New', monospace;
+  letter-spacing: 1px;
+  padding: 6px 8px;
+}
+.filmic .brand b {
+  font-size: 18px;
+  color: #e4eeeb;
+  background: none;
+}
+.filmic .vco {
+  border-top: 2px solid var(--c);
+  flex: 1;
+  gap: 5px;
+  max-width: 292px;
+}
+.filmic .who {
+  flex: 1;
+}
+.filmic .vco .num,
+.filmic .beam,
+.filmic .tog,
+.filmic .exit,
+.filmic .close {
+  border-radius: 3px;
+  border-width: 1px;
+}
+.filmic .vco .num {
+  background: transparent;
+  color: var(--c);
+  font: 18px 'Courier New', monospace;
+  width: 18px;
+}
+.filmic .beam.on {
+  background: color-mix(in srgb, var(--c) 16%, transparent);
+  color: var(--c);
+}
+.filmic .knobs, .filmic .eras {
+  padding: 6px 8px;
+}
+.filmic .era, .filmic .era-title, .filmic .caption b {
+  font: 700 12px 'Courier New', monospace;
+}
+.filmic .era.on {
+  opacity: 1;
+}
+.filmic .caption {
+  border: 0;
+  background: #05090dcc;
+  color: #afc2ce;
+}
+.filmic .caption span {
+  font: 12px 'Courier New', monospace;
+}
+.filmic .caption b {
+  letter-spacing: 1.4px;
+}
+@media (max-width: 1530px) {
+  .filmic .brand { display: none; }
+}
+@media (max-width: 1330px) {
+  .trace { display: none; }
+}
+@media (max-width: 1180px) {
+  .filmic .crew { flex-basis: 100%; }
+  .filmic .hud { gap: 4px; }
+}
+@media (max-width: 840px) {
+  .era-title { display: none; }
+  .era, .step { min-width: 25px; padding: 0 3px; }
+  .eras { gap: 1px; }
+  .filmic .vco { padding: 3px; }
+}
+@media (max-width: 640px) {
+  .filmic .crew, .filmic .knobs { flex-wrap: wrap; justify-content: center; }
+  .filmic .vco { flex-basis: 185px; }
+  .filmic .knobs { max-width: calc(100% - 44px); }
+  .filmic .eras { max-width: calc(100% - 12px); flex-wrap: wrap; justify-content: center; }
 }
 </style>

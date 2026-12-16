@@ -182,13 +182,22 @@ A sound dragged over a tab opens it, and dropped there fills that slot.
     neighbours. Every pad's ⚙ has a **SHADER** section: **GL ON / OFF** (for every pad), the style, and **AMT**, **GLOW**
     (bloom, and the halo on its neighbours), **TRAIL** (feedback) and **SPEED**, shared by that kind of pad in every VCO
     and kept by the page (not the patch). Off, or without WebGL2, the pads draw their pictures alone.
-  - **VOYAGE** (VCO 1's PERFORM ⚙ › PLAY MODE): the PLAY view goes full screen as a technicolor ship bobbing through
-    a field of rocks, and its working parts are the pads — all 24, the same settings, each VCO a section in its own
-    colours — and each VCO's **GARDEN** (a strip of step lamps set into the foot of its window). The BOW (VCO 1): VIEWPORT (PERFORM), NOSE SPINNER (GRAIN), PERISCOPE (LFO), CRYSTAL DOME (FILTER · REVERB),
-    SPIRAL HORN (PITCH), BUBBLE JETS (TEXTURE), WHISKER AERIAL (ECHO), KEEL FIN (TONE). MIDSHIPS (VCO 2): BRIDGE WINDOW,
-    PADDLE WHEEL, SWING LANTERN, SONAR BUBBLE, CANDY STACKS, FIZZ PORTS, GRAMOPHONE, SIDE WING. The STERN (VCO 3): STERN
-    PORTS, PROPELLER, RUDDER, LAVA DOME, EXHAUST PIPES, BUBBLE WAKE, SPRING AERIAL, TAIL FIN. Drag across a part as across
-    its pad; double-click resets it; right-click opens its ⚙. Each kind of part shows its pad the same way: windows hold
+  - **VOYAGE** opens a full-screen instrument from the rack. Pick a decade on the timeline. New viewers start
+    aboard the 1980s **KT-86 NIGHT SHIFT**, a weathered freight tug with three cargo pods and twin drives.
+    VCO 1 plays the bow on the right, VCO 2 plays midships, and VCO 3 plays the stern on the left. Hover over
+    a section to see its eight pads and **GARDEN**. Drag to play, double-click to reset or right-click for settings.
+    The ship steadies while you play.
+
+    Each VCO's audio drives its own lights. Bass feeds the keel lamps and exhaust, mids light the decks, and
+    treble catches the beacons. Attacks send reflections across the hull and push light into the passing clouds.
+    The **FOV** knob changes the camera angle from 50° to 74° with the ship in focus. Nearer layers of mist
+    move faster and soften towards the lens. They part around the hull and curl back through the engine wash.
+    **FX** controls lighting, mist, lens flare and film grain. Without WebGL2 the hull stays playable as a still.
+
+    **PARTS** toggles the original animated drawings. On the 60s bow, the portholes control PERFORM, the
+    mandala spinner plays GRAIN, and the periscope adjusts the LFO. Drag the jelly dome for FILTER and REVERB,
+    the spiral horn for PITCH, the bubble jets for TEXTURE, the feelers for ECHO or the keel fin for TONE.
+    Each kind of part shows its pad the same way. Windows hold
     the clip, the level as liquid and the playhead; rotors turn with the grain rate, their blades as wide as LENGTH;
     swingers swing with the LFO; domes ripple with the reverb, tinted warm (low-pass) to icy (high-pass); funnels'
     stripes run with the pitch (backwards, stopped) and puff smoke rings with the ring mod; vents bubble with SPRAY and
@@ -202,11 +211,10 @@ A sound dragged over a tab opens it, and dropped there fills that slot.
     turns it on or off). Each VCO's chip in the HUD has its **◀ GROW ☰ ▶**, as its bar in PLAY. The ship steadies
     while you're at its controls.
     Rocks drift by, each meant for one VCO (in its colours) and carrying a sound from the samples list as it's filtered.
-    One that passes near its VCO's tractor port (the top of the bow's and the stern's domes, the bottom of the sonar
-    bubble) is beamed in and becomes that VCO's wave, crossfaded into what's sounding (**XFADE**); a click on a rock
+    One that passes near its VCO's tractor port is beamed in and becomes that VCO's wave, crossfaded into what's sounding (**XFADE**). A click on a rock
     beams it in from anywhere. A port then rests for **GAP**; the magnet on a VCO's chip turns its beam off. A VCO
     whose garden grows catches **pods** instead: its next clip, early. **FIELD** is how thick the field is, **FX** and
-    **TRAILS** how much light and film, **STEADY** stops the bob. The sky is all shader: a screenprinted nebula, a
+    **TRAILS** how much light and film, **STEADY** stops the bob. The 60s **PARTS** sky has a screenprinted nebula, a
     striped sun, oil-wheel blobs, parallax stars and rocks, rainbow poster outlines round the ship, beams and wakes
     leaving hue-shifting trails, then a misregistered three-strip split, halftone, grain, gate weave and dust.
     **PADS** (or Esc) goes back.
@@ -224,26 +232,20 @@ A sound dragged over a tab opens it, and dropped there fills that slot.
     green televisors, valve wheels, steam off the sill pipe); the 60s' psychedelic eye (an almond windscreen in op-art
     bands, lava-lamp sliders, flower consoles of jelly knobs round a petal wheel, mandalas and diamonds); the 70s'
     walnut and harvest-gold hauler (chicken-head selectors overhead, amber CRTs, chrome T-handle throttles, a hi-fi
-    tuning dial for POS); the 80s' neon wedge (vector CRTs, a HUD and a sliced sun on the glass, lit faders, a neon
-    patch bay); the 90s' candy-and-chrome bubble (see-through plastic pods over circuit boards, chrome selectors); the
+    tuning dial for POS), the 80s' industrial wheelhouse (a pressure window, worn metal consoles, a live green CRT
+    waveform and a spectrum display per VCO), the 90s' candy-and-chrome bubble (see-through plastic pods over circuit boards, chrome selectors), the
     00s' jelly pod (gel everything, a ball-chain pull, a lime orb of knobs round a round screen, a wet floor); the 10s'
     flat cards with 45° long shadows; the 20s' frosted-glass cards under an aurora; and the 30s' steel and carbon
     (guarded toggles, a throttle quadrant, a side-stick, Earth's limb under the glass).
     **EXTERIOR** goes back outside.
-    **A ship for every decade**: the timeline over the caption (or ‹ ›) picks the era — each ship built to match its cockpit — the 50s'
+    **A ship for every decade**. The timeline over the caption (or ‹ ›) picks the 50s'
     steam-age atomic saucer (riveted iron and brass, copper pipes, green-glowing portholes, a three-pane bridge,
     steam), the 60s' psychedelic eye-ship (op-art candy lacquer, an almond eye for a bridge, mandalas, diamonds,
     daisies), the 70s' weathered industrial hauler (painted plating, stencilled cargo containers, an amber-lit wedge
-    bridge, heat-stained nozzles), the 80s' neon black wedge (a laser grid, chrome bead lines, neon edges), the 90s'
-    ray-traced chrome and candy-plastic cruiser (circuit boards glowing through), the 00s' jelly pod, the 10s' flat
-    poster liner with its long shadows, the 20s' frosted-glass nomad and the 30s' stainless deep-space ship (hex heat
-    tiles, weld seams, harsh sun, Earth-light beneath). Outside, the sky, the air and the film are the cockpit's own:
-    the same light shafts and dust, grain, interference and tint. Each is its own hull with the same 27
-    parts placed and named its own way, in its own colours, and its own sky: pulp print with a ringed planet,
-    screenprint bands, airbrushed nebulae and a gas giant, a synthwave grid, a dithered warp field, aqua gloss and
-    bokeh, flat planets with long shadows, dark-mode mesh gradients, or black space over the Earth's limb — each with
-    the film, print or screen it would have been seen on. The HUD dresses for the era too. (lib/voyage/eras/: an era is
-    a plan of its parts, its palettes and sky, and a hull component.)
+    bridge, heat-stained nozzles), the 80s' freight tug, the 90s' chrome and candy-plastic cruiser, the 00s' jelly pod,
+    the 10s' passenger liner, the 20s' frosted-glass nomad and the 30s' stainless deep-space ship. The exterior uses
+    local WebP artwork with TWGL and WebGL2 shaders for the lighting, sky and atmosphere. In **PARTS**, each
+    decade has its own illustration style, from 50s pulp print to the 80s' neon wedge over a synthwave grid.
   It's the same settings as the knobs (GRAIN, LENGTH, BACK, RING, filter, reverb, PITCH / FINE, SPRAY, DETUNE, delay,
   EQ): PLAY again shows them.
 - Each list has one bar: its tag filter (a drop-down), a description field, **≈ SIMILAR**, card size and **CARDS** /

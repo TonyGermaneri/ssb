@@ -9,6 +9,10 @@
  *   film's grain, an interference band rolling up the picture (EMF), and for a dreamy era a slow iridescent swirl.
  */
 
+import nebula from '../nebula.glsl?raw'
+import { HEIGHT, WIDTH, type Miniature } from '../fleet'
+import { rgb } from '../ship'
+
 const VERT_STAR = /* glsl */ `#version 300 es
 precision highp float;
 layout(location = 0) in vec2 a_corner;
@@ -173,12 +177,13 @@ uniform float u_trip;
 uniform float u_level;
 out vec4 o;
 ${NOISE}
+${nebula}
 // the shafts' strength at a pixel
 float shaft(vec2 p) {
   vec2 d = p - u_sun;
-  float ang = atan(d.y, d.x);
+  vec2 direction = d / max(.0001, length(d));
   float dist = length(d) / u_res.y;
-  float rays = pow(noise(vec2(ang * 9.0, u_time * 0.05)), 3.0) * 1.4 + pow(noise(vec2(ang * 23.0 + 4.0, u_time * 0.08)), 4.0);
+  float rays = pow(noise(direction * 9.0 + u_time * .05), 3.0) * 1.4 + pow(noise(direction * 23.0 + 4.0 - u_time * .08), 4.0);
   return rays * exp(-dist * 0.9) * smoothstep(0.0, 0.25, dist);
 }
 // one layer of dust: a mote per cell, drifting; near layers big and soft
@@ -223,6 +228,19 @@ void main() {
     float w = fbm(q * 2.0 + vec2(u_time * 0.05, -u_time * 0.04) + fbm(q * 3.0 - u_time * 0.03) * 1.5);
     vec3 iri = 0.5 + 0.5 * cos(6.2831 * (w * 2.0 + u_time * 0.05 + vec3(0.0, 0.33, 0.67)));
     col += iri * smoothstep(0.35, 0.8, w) * 0.16 * u_trip;
+  }
+  if (u_fog > 0.) {
+    vec2 screen = p / u_res.y;
+    vec3 mist = nebula(screen);
+    vec2 axis = (u_res*.5 - u_sun)/u_res.y;
+    vec2 uv = (p - u_sun) / u_res.y;
+    float ghosts = 0.;
+    for (int i=1; i<=4; ++i) {
+      float k = float(i);
+      float r = length(uv - axis*(.4+.39*k)) / (.014 + k*.018);
+      ghosts += .012*(1.-smoothstep(.85,1.08,r)) + .012*exp(-24.*abs(r-.94));
+    }
+    col += u_fog * (mist + vec3(.65,.79,1.) * (bokeh(screen/u_lens) + ghosts));
   }
   o = vec4(col, 1.0);
 }`
@@ -415,9 +433,17 @@ export interface AirFrame {
   emf: number
   trip: number
   level: number
+  fog?: {
+    model: Miniature
+    amount: number
+    lens: number
+    pose: [number, number, number, number]
+    power: number[]
+  }
 }
 
 export class Air {
+  private model?: Miniature
   private gl: WebGL2RenderingContext
   private p: WebGLProgram
   private u: U
@@ -436,7 +462,7 @@ export class Air {
   private constructor(gl: WebGL2RenderingContext) {
     this.gl = gl
     this.p = program(gl, VERT_FULL, FRAG_AIR)
-    this.u = uniforms(gl, this.p, ['u_res', 'u_time', 'u_sun', 'u_sunC', 'u_dust', 'u_shafts', 'u_grain', 'u_emf', 'u_trip', 'u_level'])
+    this.u = uniforms(gl, this.p, ['u_res', 'u_time', 'u_sun', 'u_sunC', 'u_dust', 'u_shafts', 'u_grain', 'u_emf', 'u_trip', 'u_level', 'u_fog', 'u_lens', 'u_pose', 'u_bounds', 'u_light', 'u_power'])
     this.vao = gl.createVertexArray()!
     gl.bindVertexArray(this.vao)
     const b = gl.createBuffer()
@@ -463,6 +489,18 @@ export class Air {
     gl.uniform1f(this.u.u_emf, f.emf)
     gl.uniform1f(this.u.u_trip, f.trip)
     gl.uniform1f(this.u.u_level, f.level)
+    gl.uniform1f(this.u.u_fog, f.fog?.amount ?? 0)
+    if (f.fog) {
+      const { model, pose, power, lens } = f.fog
+      if (this.model !== model) {
+        this.model = model
+        gl.uniform4fv(this.u.u_bounds, model.sections.flatMap(([, , , [x, y, r, b]]) => [(x+r-WIDTH)/2, (y+b-HEIGHT)/2, (r-x)/2, (b-y)/2]))
+        gl.uniform3fv(this.u.u_light, model.lights.flatMap(rgb))
+      }
+      gl.uniform4fv(this.u.u_pose, pose)
+      gl.uniform3fv(this.u.u_power, power)
+      gl.uniform1f(this.u.u_lens, lens)
+    }
     gl.bindVertexArray(this.vao)
     gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4)
     gl.bindVertexArray(null)

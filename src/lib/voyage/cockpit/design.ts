@@ -50,7 +50,7 @@ export interface ScreenSpec {
   w: number
   h: number
   /** what it shows: the clip (PERFORM), a pad's picture, the VCO's scope */
-  show: 'clip' | 'scope' | 'grain' | 'lfo' | 'fx' | 'pitch' | 'texture' | 'echo' | 'tone' | 'garden'
+  show: 'clip' | 'scope' | 'spectrum' | 'grain' | 'lfo' | 'fx' | 'pitch' | 'texture' | 'echo' | 'tone' | 'garden'
   /** corner radius; round: an oval tube */
   r?: number
   round?: boolean
