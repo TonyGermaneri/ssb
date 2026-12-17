@@ -1,17 +1,17 @@
 /**
- * Built-in patches, made of AKWF waves (lib/akwf.ts), each layer its wave's category's wavetable at that wave (the
- * tables are the board's sounds from the first load); these patches are installed after them, as ordinary patches of
+ * Built-in patches use AKWF wavetables or bundled model clips. They are installed as ordinary patches of
  * the catalog (tagged "factory"), and know which built-in they came from by `factoryId`, so a board gets each one once
  * whatever it has renamed it to.
  */
 import type { GlobalFx, Lfo, ModRoute, MpeBinding, PatchSlot, SoundSettings } from '../types'
+import { VOYAGE_PATCH, type PromptedWave } from './voyage/patch'
 import { FACTORY_PATCHES_MORE } from './factoryPatches'
 import { FACTORY_MPE } from './factoryMpe'
 
 type SlotParams = Partial<Omit<PatchSlot, 'layer'>>
-/** One slot: an AKWF wave (by its name, e.g. AKWF_saw, AKWF_epiano_0025) and how its layer differs from the wave's sound. */
 export interface FactorySlot {
-  wave: string
+  /** An AKWF wave name or the model clip that seeds this VCO's garden. */
+  wave: string | PromptedWave
   /** the layer's knobs, over the wave's own (see waveSoundSettings) */
   settings?: Partial<SoundSettings>
   /** how the slot joins the patch: level, audible, transpose, fine, … */
@@ -196,7 +196,7 @@ export const LEGACY_FACTORY_NAMES: Record<string, string> = {
 }
 
 /**
- * PRESS is a wavetable's WT BLEND: on every slot that plays its table as one (each built-in layer is an AKWF table), a
+ * PRESS is a wavetable's WT BLEND: on every slot that plays its table as one, a
  * finger pressing into the key fades its wave into the next, all the way at full pressure, and that is what PRESS does
  * there (lib/factoryMpe.ts's other press gestures give way). A slot played as grains or STRETCH plays its wave as a
  * single cycle fixed when the note starts, which a blend can't move: it keeps its press.
@@ -218,7 +218,7 @@ export function pressBlends(fp: Pick<FactoryPatch, 'slots'>, mpe: MpeBinding[]):
 }
 
 /** every built-in patch, with what the MPE surfaces do to it (lib/factoryMpe.ts, PRESS as WT BLEND: pressBlends) */
-export const FACTORY_PATCHES: FactoryPatch[] = [...CLASSICS, ...FACTORY_PATCHES_MORE].map((fp) => ({
+export const FACTORY_PATCHES: FactoryPatch[] = [...CLASSICS, ...FACTORY_PATCHES_MORE, VOYAGE_PATCH].map((fp) => ({
   ...fp,
   mpe: pressBlends(fp, fp.mpe ?? FACTORY_MPE[fp.id] ?? []),
 }))

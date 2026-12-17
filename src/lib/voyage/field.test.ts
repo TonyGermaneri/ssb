@@ -57,6 +57,21 @@ describe('voyage field', () => {
     expect([a.beam >= 0, b.beam >= 0].filter(Boolean)).toHaveLength(1)
   })
 
+  it('uses the flight position for sound changes and the camera position for the spiral', () => {
+    const f = new Field()
+    const r = f.add(rock({ vx: 0 }))!
+    const ports = [{ vco: 0, x: 1, y: .5, open: true }]
+    const flight = [{ vco: 0, x: .3, y: .5, open: true }]
+    f.step(.1, ports, flight)
+    expect(r.beam).toBe(-1)
+    r.x = .3
+    f.step(.1, ports, flight)
+    expect(r.beam).toBe(0)
+    ports[0].x = .87
+    const [caught] = f.step(BEAM_S, ports, flight)
+    expect(caught.x).toBeCloseTo(.87)
+  })
+
   it('a click locks a far rock on, if its port is open', () => {
     const f = new Field()
     const r = f.add(rock({ x: 1.5 }))!

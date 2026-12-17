@@ -43,7 +43,7 @@ const introOpen = ref(
       })()),
 )
 // (the app isn't there under the splash while it covers it -- mounted as it fades: the GPU is the splash's, and a
-// VOYAGE cockpit left open under it would starve the HUD; the board, its patches and sound are the stores', not this)
+// VOYAGE scene left open under it would starve the HUD; the board, its patches and sound are the stores', not this)
 const introCovering = ref(introOpen.value)
 const libraryOpen = ref(false)
 /** the library's tab when it opens: the AKWF wavetables, or the online sources */

@@ -53,7 +53,8 @@ const restoring = new Set<string>()
 /** model `m` (its browser form) was here before: downloaded, checked whole, or the board holds its clips */
 export function hadBefore(m: SoundModelInfo, tags: Iterable<string[]>): boolean {
   if (keptModels().has(m.id)) return true
-  for (const t of tags) if (t.includes('generated') && t.includes(m.tag)) return true
+  // Bundled model recordings do not imply the user ever downloaded the model.
+  for (const t of tags) if (!t.includes('factory') && t.includes('generated') && t.includes(m.tag)) return true
   return false
 }
 

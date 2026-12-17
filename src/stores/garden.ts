@@ -1,6 +1,7 @@
 import { defineStore } from 'pinia'
 import { reactive, ref, watch } from 'vue'
 import { useBoard } from './board'
+import { VOYAGE_PATCH } from '../lib/voyage/patch'
 import { useAi } from '../lib/ai/store'
 import * as engine from '../audio/engine'
 import { boardTags, makeSound, soundAgentFrom } from '../lib/ai/soundTools'
@@ -185,16 +186,20 @@ export const useGarden = defineStore('garden', () => {
     const ctl = new AbortController()
     abort = ctl
     const started = performance.now()
-    const sketch = g.model === SKETCH_MODEL || !canRunHere(soundModelFrom(g.model || DEFAULT_GARDEN_MODEL))
-    // a model that sings (ACE-Step) sings the rings' words, given room for the line
-    const sung = !sketch && !!soundModelFrom(g.model || DEFAULT_GARDEN_MODEL)?.lyrics
-    const seconds = sung ? Math.max(plan.seconds, VCO_SUNG_SECONDS) : plan.seconds
-    const key = `${sketch ? SKETCH_MODEL : g.model || DEFAULT_GARDEN_MODEL}|${seconds}`
     run.genStart = started
-    const page = !sketch && !!soundModelFrom(g.model || DEFAULT_GARDEN_MODEL)?.page
-    run.genExpect = took.get(key) ?? (sketch ? 0.3 : sung ? 8 + seconds * 2 : page ? 2 + seconds * 4 : 6 + seconds * 0.6)
     run.genProgress = 0
     try {
+      const id = g.model || DEFAULT_GARDEN_MODEL
+      const model = soundModelFrom(id)
+      // Voyage starts growing on the first note, even on a fresh install. For subsequent
+      // takes use GROW's local fallback until the default model is available.
+      const sketch = id === SKETCH_MODEL || !canRunHere(model) ||
+        (!g.model && board.selectedPatch?.factoryId === VOYAGE_PATCH.id && (await modelForNew([id])).sketch)
+      ctl.signal.throwIfAborted()
+      const sung = !sketch && !!model?.lyrics
+      const seconds = sung ? Math.max(plan.seconds, VCO_SUNG_SECONDS) : plan.seconds
+      const key = `${sketch ? SKETCH_MODEL : id}|${seconds}`
+      run.genExpect = took.get(key) ?? (sketch ? 0.3 : sung ? 8 + seconds * 2 : model?.page ? 2 + seconds * 4 : 6 + seconds * 0.6)
       let soundId: string
       if (sketch) {
         const rate = 44100
@@ -213,7 +218,7 @@ export const useGarden = defineStore('garden', () => {
             // (a sung clip is a voice by definition: AVOID's "vocals, speech" let go for it)
             negative_prompt: negativeFor(g.negative, sung ? `${plan.prompt}, singing` : plan.prompt) || undefined,
             seconds,
-            model: g.model || DEFAULT_GARDEN_MODEL,
+            model: id,
             seed: plan.seed,
             name: takeName(plan.prompt),
             tags: `garden, ${TAKE_TAG}`,
@@ -232,7 +237,7 @@ export const useGarden = defineStore('garden', () => {
       const secs = (performance.now() - started) / 1000
       took.set(key, took.has(key) ? took.get(key)! * 0.6 + secs * 0.4 : secs)
       run.genProgress = 1
-      run.next = { soundId, prompt: plan.prompt, step: plan.step, again: false, seed: plan.seed, model: sketch ? SKETCH_MODEL : g.model || DEFAULT_GARDEN_MODEL }
+      run.next = { soundId, prompt: plan.prompt, step: plan.step, again: false, seed: plan.seed, model: sketch ? SKETCH_MODEL : id }
       if (run.rush) {
         run.rush = false
         run.status = 'ready'
@@ -623,9 +628,9 @@ export const useGarden = defineStore('garden', () => {
    * The model a VCO made by GROW starts with: the one last picked (a VCO's ☰, the AI's), else the default, if it's
    * downloaded (or being brought back) -- else SKETCH, so GROW always gets going.
    */
-  async function modelForNew(): Promise<ReturnType<typeof modelOf>> {
+  async function modelForNew(ids = [ai.settings.sound.model, DEFAULT_GARDEN_MODEL]): Promise<ReturnType<typeof modelOf>> {
     const host = ai.soundHost()
-    for (const id of [ai.settings.sound.model, DEFAULT_GARDEN_MODEL]) {
+    for (const id of ids) {
       const m = soundModelFrom(id)
       if (!m || !canRunHere(m)) continue
       const [c] = await host.check([m]).catch(() => [null])

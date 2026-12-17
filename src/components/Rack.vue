@@ -17,6 +17,7 @@ import { errorMessage } from '../lib/ai/types'
 import GardenBar from './GardenBar.vue'
 import VcoMeter from './VcoMeter.vue'
 import { useGarden } from '../stores/garden'
+import { VOYAGE_PATCH } from '../lib/voyage/patch'
 
 /**
  * The selected patch's three VCO slots as tabs, one showing at a time across the width: the one place a patch is
@@ -111,7 +112,11 @@ watch(
 // ── the VCO wave prompt: a few words → the VCO's model (☰ SOUND MODEL) → its clip → this slot's sound. ➤ sends the
 // words as typed; the automation button has the word model write them out first (a caption, and words to sing) ──
 const ai = useAi()
-const prompts = reactive(['', '', ''])
+// Keep the three original prompts editable without carrying them over to a different patch.
+const isVoyage = computed(() => patch.value?.factoryId === VOYAGE_PATCH.id)
+const voyagePrompts = reactive(VOYAGE_PATCH.slots.map((x) => x && typeof x.wave !== 'string' ? x.wave.prompt : ''))
+const otherPrompts = reactive(['', '', ''])
+const prompts = computed(() => isVoyage.value ? voyagePrompts : otherPrompts)
 const promptBusy = reactive([false, false, false])
 /** which button sent it (its spinner) */
 const promptAuto = reactive([false, false, false])
@@ -135,10 +140,12 @@ function modelLine(i: number): { text: string; missing: boolean } {
   if (st?.loaded?.id === id) return { text: `${label} · loaded`, missing: false }
   const c = ai.modelChecks.get(id)
   if (!c) return { text: label, missing: false }
+  if (!c.downloaded && isVoyage.value && !slots.value[i]?.garden?.model)
+    return { text: `GROW uses SKETCH until you download ${label} from ☰`, missing: true }
   return c.downloaded ? { text: `${label} · downloaded`, missing: false } : { text: `${label} · not downloaded — ☰ in this VCO's bar downloads it`, missing: true }
 }
 async function promptWave(i: number, auto: boolean, model?: Awaited<ReturnType<typeof garden.modelForNew>>) {
-  const text = prompts[i]!.trim()
+  const text = prompts.value[i]!.trim()
   if (!text || promptBusy[i]) return
   promptBusy[i] = true
   promptAuto[i] = auto
@@ -186,9 +193,9 @@ async function growSet() {
     for (const i of empty) {
       promptBusy[i] = true
       promptNote[i] = 'GROW · thinking of a prompt…'
-      prompts[i] = await garden.randomPrompt().catch(() => '')
+      prompts.value[i] = await garden.randomPrompt().catch(() => '')
       promptBusy[i] = false
-      if (!prompts[i]) continue
+      if (!prompts.value[i]) continue
       await promptWave(i, false, model)
       if (slots.value[i]) garden.startNew(i, model.id)
     }

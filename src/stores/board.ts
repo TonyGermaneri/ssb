@@ -26,6 +26,7 @@ import { sniffSampleRate } from '../lib/sampleRate'
 import { filterPlayable, nearestZone, pickZones, regionToZone, zoneSemis } from '../lib/zones'
 import { isSynthAudioId, synthAudioId, synthWave } from '../audio/synthWaves'
 import { FACTORY_PATCHES, factoryMpe, LAYER_VOLUME, LEGACY_FACTORY_NAMES, type FactoryPatch } from '../lib/factory'
+import { promptedGarden, promptedSound, VOYAGE_PATCH } from '../lib/voyage/patch'
 import { fillFactoryMpe } from '../lib/factoryMpe'
 import { FACTORY_LEVELS, FACTORY_LEVELS_V3 } from '../lib/factoryLevels'
 import {
@@ -105,8 +106,8 @@ const uid = () => crypto.randomUUID()
 /** 2: the factory patches are made of AKWF waves; 3: every AKWF wave is a sound, and the built-in patches; 4: those
  *  patches with headroom for chords; 5: the built-ins dry (their chorus, delay and reverb mixes at 0; see upgradeFactory);
  *  6: AKWF's categories are wavetables, the board's waves and patches moved onto them (wavesToTables); 7: PRESS is
- *  the built-ins' WT BLEND (factory.ts pressBlends) */
-const FACTORY_VERSION = 7
+ *  the built-ins' WT BLEND (factory.ts pressBlends); 8: Voyage and its three model clips */
+const FACTORY_VERSION = 8
 /** AKWF's cycles are all this long: a table's WT SIZE */
 const AKWF_FRAMES = 600
 /** the global FX mixes at 0: how the built-in patches start */
@@ -665,7 +666,7 @@ export const useBoard = defineStore('board', () => {
         for (const s of ok) applyCcDefaults(s)
         applyCcDefaults(selected.value)
       }
-      // first run: every AKWF wavetable, then the built-in patches made of them; older boards get what they lack
+      // First run installs the library. Upgrades preserve the selected patch and its draft.
       if (!master.factory) await installFactory()
       else if (master.factoryVersion < FACTORY_VERSION) await upgradeFactory()
       // built-in patches installed before they had MPE bindings get them, whatever the board's factory version (a patch
@@ -2115,22 +2116,42 @@ export const useBoard = defineStore('board', () => {
     })))
   }
 
-  /**
-   * A built-in patch, each layer its wave's table at that wave (the table added if the board lacks it); `have`: the
-   * board's tables by folder.
-   */
+  /** Install bundled recordings like ordinary samples so they can be saved with
+   * a session, exported, or used by other patches without a model download. */
+  async function installClips(fp: FactoryPatch) {
+    for (const x of fp.slots) {
+      if (!x || typeof x.wave === 'string' || byId(x.wave.id)) continue
+      const sound = promptedSound(x.wave)
+      const res = await fetch(x.wave.url)
+      if (!res.ok) throw new Error(`Couldn't load ${sound.fileName} (${res.status})`)
+      const blob = await res.blob()
+      await loadAudio(sound.audioId, blob)
+      await set(audioKey(sound.audioId), blob)
+      if (!byId(sound.id)) addSound(sound)
+    }
+  }
+
   async function buildPatch(fp: FactoryPatch, have: Map<string, Sound>): Promise<Patch> {
-    await loadAkwf()
-    const slots: (PatchSlot | null)[] = fp.slots.map((x) => {
-      const sp = x && waveSpot(x.wave)
-      if (!x || !sp) return null
-      const layer = makeLayer(tableFor(sp.folder, have))
-      Object.assign(layer.settings, { wt: sp.index, wtBlend: 0 }, clone(x.settings ?? {}))
+    if (fp.slots.some((x) => typeof x?.wave === 'string')) await loadAkwf()
+    const slots: (PatchSlot | null)[] = fp.slots.map((x, i) => {
+      if (!x) return null
+      let layer: PatchLayer
+      if (typeof x.wave === 'string') {
+        const sp = waveSpot(x.wave)
+        if (!sp) return null
+        layer = makeLayer(tableFor(sp.folder, have))
+        Object.assign(layer.settings, { wt: sp.index, wtBlend: 0 })
+      } else {
+        // A restored patch starts from the original settings even if the sample was edited.
+        layer = makeLayer(promptedSound(x.wave))
+      }
+      Object.assign(layer.settings, clone(x.settings ?? {}))
       const m = layer.settings.mod
       Object.assign(m.lfo1, x.lfo1)
       Object.assign(m.lfo2, x.lfo2)
       m.routes.push(...clone(x.routes ?? []))
       const s = { ...newSlot(layer), ...x.slot }
+      if (typeof x.wave !== 'string') s.garden = promptedGarden(x.wave, i)
       // the patch's level trim (lib/factoryLevels.ts) on what is heard: a silent layer's level is its depth as a modulator
       const volume = x.settings?.volume ?? LAYER_VOLUME
       layer.settings.volume = s.audible ? Math.min(1.5, volume * 10 ** ((FACTORY_LEVELS[fp.id] ?? 0) / 20)) : volume
@@ -2149,17 +2170,31 @@ export const useBoard = defineStore('board', () => {
   }
 
   /** The built-in patches the board hasn't got (by their factory id), after the others. Returns how many. */
-  async function addFactoryPatches(): Promise<number> {
+  async function addFactoryPatches(definitions = FACTORY_PATCHES): Promise<number> {
     const had = new Set(patches.value.map((x) => x.factoryId).filter(Boolean))
     const have = tableSounds()
     const add: Patch[] = []
-    for (const fp of FACTORY_PATCHES) if (!had.has(fp.id)) add.push(await buildPatch(fp, have))
-    if (add.length) patches.value = [...toRaw(patches.value), ...add.map(tracked)]
+    try {
+      for (const fp of definitions) {
+        await installClips(fp)
+        if (!had.has(fp.id)) add.push(await buildPatch(fp, have))
+      }
+    } finally {
+      // Keep the rest of the library playable if a bundled recording could not be fetched.
+      if (add.length) patches.value = [...toRaw(patches.value), ...add.map(tracked)]
+    }
     return add.length
+  }
+
+  /** Upgrades and the web intro restore just Voyage, including any missing starter samples. */
+  async function ensureVoyage(): Promise<Patch> {
+    await addFactoryPatches(FACTORY_PATCHES.filter((fp) => fp.id === VOYAGE_PATCH.id))
+    return patches.value.find((p) => p.factoryId === VOYAGE_PATCH.id)!
   }
 
   /** One built-in patch, added to the catalog again (and selected): for auditioning a definition. */
   async function addFactoryPatch(fp: FactoryPatch): Promise<Patch> {
+    await installClips(fp)
     patches.value.push(tracked(await buildPatch(fp, tableSounds())))
     const p = patches.value[patches.value.length - 1]
     selectPatch(p.id)
@@ -2215,21 +2250,23 @@ export const useBoard = defineStore('board', () => {
     if (master.patchId === id) selectPatch(id)
   }
 
-  /**
-   * First run: every AKWF category becomes a wavetable sound of the board (65), then the built-in patches made of them.
-   * Also the menu's RESTORE: puts back whatever of either has been deleted.
-   */
+  /** First run and RESTORE BUILT-INS install missing tables, recordings and patches. */
   async function installFactory(nothingAdded = 'Every AKWF wavetable and built-in patch is here') {
     try {
       const tables = await importTables()
       const added = await addFactoryPatches()
-      if (!master.patchId && patches.value.length) selectPatch(patches.value[0].id)
+      if (!master.patchId && patches.value.length) {
+        const first = master.factory ? undefined : patches.value.find((p) => p.factoryId === VOYAGE_PATCH.id)
+        // Fresh boards play the patch from the keyboard immediately. HOLD stays a performance choice.
+        if (first) master.play = true
+        selectPatch((first ?? patches.value[0]).id)
+      }
       Object.assign(master, { factory: true, factoryVersion: FACTORY_VERSION })
       const n = (k: number, one: string, many: string) => `${k.toLocaleString()} ${k === 1 ? one : many}`
       toast.value = tables || added ? `Added ${n(tables, 'AKWF wavetable', 'AKWF wavetables')} and ${n(added, 'patch', 'patches')}` : nothingAdded
     } catch (e) {
       console.error(e) // try again next launch
-      toast.value = 'Couldn\'t load the AKWF waves'
+      toast.value = "Couldn't load the built-in library"
     }
   }
 
@@ -2241,6 +2278,17 @@ export const useBoard = defineStore('board', () => {
    * wavetables (wavesToTables); then every AKWF wavetable and built-in patch the board hasn't got is added.
    */
   async function upgradeFactory() {
+    // Boards with the previous catalog only need Voyage. Leave deliberately removed built-ins alone.
+    if (master.factoryVersion === 7) {
+      try {
+        await ensureVoyage()
+        master.factoryVersion = FACTORY_VERSION
+      } catch (e) {
+        console.error(e)
+        toast.value = "Couldn't install Voyage. RESTORE BUILT-INS retries it."
+      }
+      return
+    }
     try {
       await loadAkwf()
     } catch (e) {
@@ -2921,7 +2969,7 @@ export const useBoard = defineStore('board', () => {
     selectedPatch, patchMain, playable, patchNumber, resolveSound, layerSound, patchLayerIds, vcoLinks, tunedSlots, patchById, layerHeard,
     semantic, similarTo, showSimilar, showMatching, clearSimilar, soundScores, patchScores, shownSounds, shownPatches,
     candidate, candidateInfo, describePatch, rerollCandidate, saveCandidate, discardCandidate,
-    installFactory, addFactoryPatch, selectPatch, editPatch, selectPatchStep, newPatch, newSawPatch, duplicatePatch, removePatch, removePatches, assignSlot, swapSlotSound, slotsOf, toggleSlot, toggleFav,
+    installFactory, addFactoryPatch, ensureVoyage, selectPatch, editPatch, selectPatchStep, newPatch, newSawPatch, duplicatePatch, removePatch, removePatches, assignSlot, swapSlotSound, slotsOf, toggleSlot, toggleFav,
     patchEdited, isEdited, isBuiltIn, savePatch, revertPatch,
     pressPatch, releasePatch, patchIdOfLayer, soundRef, resolveSoundRef, addAgentPatch, replacePatch, renderOffline,
     tags, visible, facets, peaksVersion, toggleTag, keyFor, soundForKey, byId, selected, selectedNumber,

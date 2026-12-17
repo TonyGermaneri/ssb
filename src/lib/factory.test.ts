@@ -10,10 +10,10 @@ const index = JSON.parse(readFileSync(new URL('../../public/akwf/index.json', im
 const waves = new Set(index.categories.flatMap((c) => c.waves))
 
 describe('built-in patches', () => {
-  it('127 of them, each with its own id and name, tagged factory', () => {
-    expect(FACTORY_PATCHES).toHaveLength(127)
-    expect(new Set(FACTORY_PATCHES.map((p) => p.id)).size).toBe(127)
-    expect(new Set(FACTORY_PATCHES.map((p) => p.name)).size).toBe(127)
+  it('128 of them, each with its own id and name, tagged factory', () => {
+    expect(FACTORY_PATCHES).toHaveLength(128)
+    expect(new Set(FACTORY_PATCHES.map((p) => p.id)).size).toBe(128)
+    expect(new Set(FACTORY_PATCHES.map((p) => p.name)).size).toBe(128)
     for (const p of FACTORY_PATCHES) {
       expect(p.name).toBe(p.name.toUpperCase())
       const tags = splitTags(p.tag)
@@ -22,7 +22,7 @@ describe('built-in patches', () => {
     }
   })
 
-  it('are made of waves AKWF has, with settings, LFOs and routes the board knows', () => {
+  it('use AKWF waves or bundled clips, with settings, LFOs and routes the board knows', () => {
     const keys = new Set(Object.keys(defaultSettings()))
     const fxKeys = new Set(Object.keys(defaultGlobalFx()))
     const divisions = new Set(DIVISIONS.map((d) => d.id))
@@ -31,7 +31,8 @@ describe('built-in patches', () => {
       expect(p.slots[0], `${p.id}: slot 1 is the main voice`).toBeTruthy()
       for (const s of p.slots) {
         if (!s) continue
-        expect(waves.has(s.wave), `${p.id}: ${s.wave}`).toBe(true)
+        if (typeof s.wave === 'string') expect(waves.has(s.wave), `${p.id}: ${s.wave}`).toBe(true)
+        else expect(s.wave.url).toMatch(/\.wav$/)
         for (const k of Object.keys(s.settings ?? {})) expect(keys.has(k), `${p.id}: ${k}`).toBe(true)
         if (s.settings?.filterType) expect(FILTER_TYPES).toContain(s.settings.filterType)
         for (const l of [s.lfo1, s.lfo2]) {

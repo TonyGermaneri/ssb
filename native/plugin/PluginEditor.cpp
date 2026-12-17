@@ -23,6 +23,7 @@ juce::String mimeFor (const juce::String& path)
         { ".json", "application/json" }, { ".svg",   "image/svg+xml" },
         { ".woff2", "font/woff2" },      { ".woff",  "font/woff" },
         { ".png",  "image/png" },        { ".jpg",   "image/jpeg" },
+        { ".webp", "image/webp" },
         { ".ico",  "image/x-icon" },     { ".map",   "application/json" },
         { ".wav",  "audio/wav" },        { ".txt",   "text/plain" },
         { ".wasm", "application/wasm" }, { ".onnx",  "application/octet-stream" },
