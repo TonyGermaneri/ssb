@@ -23,6 +23,7 @@ import { negativeFor } from '../lib/garden/negative'
 import { randomIdea } from '../lib/garden/ideas'
 import { captionFor, checkWordModel, lyricsFor, riffAvailable, riffState, wordsFor } from '../lib/garden/riff'
 import { asVerse } from '../lib/garden/lyricsText'
+import { INSTANT_FADE, instantStitches } from '../lib/voyage/stitch'
 
 /** the garden's model id for the stand-in synth (lib/garden/sketch.ts) */
 export const SKETCH_MODEL = 'sketch'
@@ -203,6 +204,7 @@ export const useGarden = defineStore('garden', () => {
       } else {
         // GROW FROM: the clip playing, where the model can make a clip from another here (else the words alone)
         const from = growFrom(slot, g, plan.seconds)
+        const i = board.selectedPatch?.slots.indexOf(slot) ?? -1
         const made = await makeSound(
           board,
           agent,
@@ -217,7 +219,7 @@ export const useGarden = defineStore('garden', () => {
             tags: `garden, ${TAKE_TAG}`,
             ...tuneFor(slot),
             ...(from ? { from } : {}),
-            ...(sung ? { lyrics: await sungLyrics(board.selectedPatch?.slots.indexOf(slot) ?? -1, plan.prompt) } : {}),
+            ...(sung ? { lyrics: await sungLyrics(i, plan.prompt) } : {}),
           },
           ctl.signal,
           { requireDownloaded: true },
@@ -252,8 +254,11 @@ export const useGarden = defineStore('garden', () => {
     }
   }
 
-  /** The next clip into slot `slot` now: its layer plays it, the engines stitch it into what's sounding. */
-  function stitch(slot: PatchSlot, g: Garden, run: GardenRun) {
+  /**
+   * The next clip into slot `slot` now: its layer plays it, the engines stitch it into what's sounding -- over XFADE,
+   * or at once (`instant`: a take stepped to with ◀ ▶).
+   */
+  function stitch(slot: PatchSlot, g: Garden, run: GardenRun, instant = false) {
     const next = run.next
     if (!next) return
     run.next = null
@@ -262,23 +267,31 @@ export const useGarden = defineStore('garden', () => {
       run.status = 'waiting'
       return
     }
+    const fade = instant ? INSTANT_FADE : g.fade
+    // (the plugin's engine reads the fade as the layer arrives: set before the layer changes, let go a moment after)
+    const lid = slot.layer.id
+    if (instant) {
+      instantStitches.set(lid, INSTANT_FADE)
+      clearTimeout(instantTimers.get(lid))
+      instantTimers.set(lid, setTimeout(() => instantStitches.delete(lid), 1500))
+    } else instantStitches.delete(lid)
     slot.layer.soundId = next.soundId
     // a garden's clips are samples: a VCO that played a wavetable plays them through, not cycle by cycle
     if (slot.layer.settings.wtSize) slot.layer.settings.wtSize = 0
     // the page's engine; the plugin's stitches as the layer arrives with its new audio (engineSync's `stitch`)
-    engine.stitch(slot.layer.id, src.audioId, g.fade)
+    engine.stitch(slot.layer.id, src.audioId, fade)
     pushTake(g, { soundId: next.soundId, prompt: next.prompt, step: next.step, at: Date.now(), ...(next.again ? { again: true } : {}) })
     if (!next.again) takeInfo.set(next.soundId, { seed: next.seed ?? captionSeed(g, next.prompt), model: next.model ?? (g.model || DEFAULT_GARDEN_MODEL) })
     prune(slot, g, run)
     run.heard = 0
     run.progress = 0
     // the engines wait up to a loop for the boundary, then fade: STITCH and ↺ wait for it all to pass
-    run.fadeUntil = performance.now() + (g.fade > 0.5 ? g.fade + 4 : 0) * 1000
+    run.fadeUntil = performance.now() + (!instant && fade > 0.5 ? fade + 4 : 0) * 1000
     run.stitches++
     run.status = 'waiting'
     // the pads grow with it: their move starts OFFSET loops on (wrapped before the next stitch), gliding over XFADE
     if (g.pads?.pads.length) {
-      const cycle = Math.max(MIN_SWAP_S, g.fade + 0.5, g.loops * run.loopSec)
+      const cycle = Math.max(MIN_SWAP_S, fade + 0.5, g.loops * run.loopSec)
       run.padAt = performance.now() + padMoveDelay(g.offset ?? 0, run.loopSec, cycle) * 1000
       run.padStep = next.step
     }
@@ -482,16 +495,20 @@ export const useGarden = defineStore('garden', () => {
     run.rush = true
     growNow(i)
   }
-  /** back to an earlier take, now */
+  /** by layer id: the instant stitch's override, let go after it has reached the plugin */
+  const instantTimers = new Map<string, ReturnType<typeof setTimeout>>()
+  /**
+   * Back (or on) to another take, now and at once: no crossfade, and no waiting for one under way -- stepping through
+   * the history is a cut from one take to the next.
+   */
   function goBack(i: number, t: GardenTake) {
     const slot = slotOf(i)
     const g = gardenOf(i)
     if (!slot || !g || !board.byId(t.soundId)) return
     const run = runOf(slot.layer.id)
-    if (performance.now() < run.fadeUntil) return
     const pending = run.next
     run.next = { soundId: t.soundId, prompt: t.prompt, step: g.step, again: true }
-    stitch(slot, g, run)
+    stitch(slot, g, run, true)
     // a clip that was waiting still comes next
     run.next = pending
     if (pending) run.status = 'ready'
@@ -745,7 +762,7 @@ export const useGarden = defineStore('garden', () => {
     }
     return { takes, at: takes.findIndex((t) => t.soundId === playing) }
   }
-  /** ◀ / ▶: the take before or after the one playing, stitched in now (false: none that way, or a stitch still fading) */
+  /** ◀ / ▶: the take before or after the one playing, cut to at once (false: none that way) */
   function stepTake(i: number, dir: -1 | 1): boolean {
     const { takes, at } = takesOf(i)
     const t = takes[at < 0 ? (dir < 0 ? takes.length - 1 : -1) : at + dir]

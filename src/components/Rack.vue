@@ -208,6 +208,17 @@ watch(
 onMounted(() => ai.watchSound(true))
 onBeforeUnmount(() => ai.watchSound(false))
 /** each VCO's colour, as its PLAY column and meters show it */
+/**
+ * A growing VCO's tab meter: 0..1 of the way to its next clip going in (GardenRun.progress), and which stitch it's
+ * counting to (a new one starts it from empty, without sliding back); `waiting` when the time's up but the clip isn't
+ * made yet. Null when it isn't growing.
+ */
+function growMeter(x: PatchSlot): { p: number; n: number; waiting: boolean; paused: boolean } | null {
+  if (!x.garden?.on) return null
+  const r = garden.runs.get(x.layer.id)
+  if (!r) return null
+  return { p: Math.min(1, Math.max(0, r.progress)), n: r.stitches, waiting: r.progress >= 1 && !r.next, paused: !!x.garden.paused }
+}
 const vcoColor = (i: number) => [board.theme.primary, board.theme.secondary, board.theme.accent][i % 3]
 
 // ── drop sounds into slots ──
@@ -364,6 +375,14 @@ function onDrop(e: DragEvent, i: number) {
         @dragleave="dropTarget = -1"
         @drop="(e) => onDrop(e, i)"
       >
+        <!-- growing: how far to the next clip, filling the tab's background (restarting at each stitch) -->
+        <i
+          v-if="x && growMeter(x)"
+          :key="growMeter(x)!.n"
+          class="grow-meter"
+          :class="{ waiting: growMeter(x)!.waiting, paused: growMeter(x)!.paused }"
+          :style="{ transform: `scaleX(${growMeter(x)!.p.toFixed(4)})`, '--c': vcoColor(i) }"
+        />
         <VcoMeter v-if="x" kind="vu" :sound-id="x.layer.id" :color="vcoColor(i)" />
         <button class="pick" role="tab" :aria-selected="!playView && tab === i" :title="tabTitle(x, i)" @click="tab = i">
           <i class="led" />
@@ -757,6 +776,30 @@ function onDrop(e: DragEvent, i: number) {
 }
 .vtab:hover {
   color: var(--text);
+}
+/* growing: the time to the next clip, filling the tab from the left (each tick 200 ms, glided between) */
+.vtab .grow-meter {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  pointer-events: none;
+  transform-origin: left center;
+  background: linear-gradient(90deg, color-mix(in srgb, var(--c) 6%, transparent), color-mix(in srgb, var(--c) 24%, transparent));
+  border-right: 1px solid color-mix(in srgb, var(--c) 70%, transparent);
+  transition: transform 0.2s linear;
+}
+/* time's up, the next clip still being made: it breathes until it goes in */
+.vtab .grow-meter.waiting {
+  animation: grow-wait 1.2s ease-in-out infinite;
+}
+.vtab .grow-meter.paused {
+  filter: grayscale(1);
+  opacity: 0.5;
+}
+@keyframes grow-wait {
+  50% {
+    opacity: 0.45;
+  }
 }
 /* the tab's name picks it; M / S beside it */
 .vtab .pick,

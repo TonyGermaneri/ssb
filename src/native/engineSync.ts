@@ -17,7 +17,7 @@
  * computer keyboard reach it as commands from the board (`ssbCommand`).
  */
 import { sendPcm } from '../lib/pcmTransfer'
-import { voyageFades } from '../lib/voyage/stitch'
+import { instantStitches, voyageFades } from '../lib/voyage/stitch'
 import { computed, effectScope, watch, type ComputedRef, type EffectScope } from 'vue'
 import type { useBoard } from '../stores/board'
 import * as engine from '../audio/engine'
@@ -81,6 +81,9 @@ function soundJson(board: Board, sound: Sound) {
 /** the crossfade a growing garden's VCO stitches its new clips in with (0: no garden) */
 function gardenStitch(board: Board, layerId: string): number {
   const g = board.selectedPatch?.slots.find((x) => x?.layer.id === layerId)?.garden
+  // (a take stepped to with ◀ ▶: at once, whether it grows or not)
+  const instant = instantStitches.get(layerId)
+  if (instant) return instant
   if (g?.on) return Math.max(0.005, g.fade)
   // VOYAGE: a caught rock's sound stitches in too (lib/voyage/stitch.ts)
   return voyageFades.get(layerId) ?? 0
