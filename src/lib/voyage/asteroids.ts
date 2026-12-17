@@ -1,7 +1,9 @@
 import { createProgramInfo, setUniforms } from 'twgl.js'
 import belt from '../../assets/voyage/asteroids.bin?url'
-import type { SpaceFrame } from './space'
-import { MAX_ROCKS } from './field'
+import type { SceneCamera } from './course'
+import type { Port, Rock } from './field'
+import type { VoyageSignal } from './signal'
+import { DISTANCE, transform } from './rig'
 import vertex from './asteroid.vert?raw'
 import fragment from './asteroid.frag?raw'
 
@@ -79,38 +81,35 @@ export function createAsteroids(gl: WebGL2RenderingContext, data: ArrayBuffer) {
   const surface = texture(relief), material = texture(deposits)
   const length = indices.length
   return {
-    draw(f: SpaceFrame) {
-      if (!f.rocks.length) return
-      const aspect = gl.drawingBufferWidth / gl.drawingBufferHeight
-      const sx = aspect*.5 + (.31*aspect - f.backdrop[0])*f.lens
-      const sy = .5 - (.32 + f.backdrop[1])*f.lens
+    draw(scene: SceneCamera, rocks: Rock[], ports: Port[], signals: VoyageSignal[], lights: number[][], amount: number) {
+      if (!rocks.length) return
+      const { aspect, view, gate } = scene
       gl.useProgram(program.program)
-      setUniforms(program, { aspect, relief: surface, deposits: material, amount: f.amount })
+      setUniforms(program, {
+        aspect, view, gate, relief: surface, deposits: material, amount, distanceToShip: DISTANCE,
+        sun: direction(...scene.key),
+      })
       gl.bindVertexArray(vao)
       gl.bindBuffer(gl.ARRAY_BUFFER, points)
-      gl.enable(gl.DEPTH_TEST)
-      gl.clear(gl.DEPTH_BUFFER_BIT)
       gl.enable(gl.CULL_FACE)
-      for (let i=0; i<Math.min(f.rocks.length,MAX_ROCKS); i++) {
-        const { a: [x,y,r,angle], b: [vco,progress,seed,flags] } = f.rocks[i]
-        if (x < -1.25*r || x > aspect+1.25*r || y < -1.25*r || y > 1+1.25*r) continue
+      for (const { x, y, r, vco, beam, seed, angle, payload, position, radius } of rocks) {
+        if (!r || x < -1.25*r || x > aspect+1.25*r || y < -1.25*r || y > 1+1.25*r) continue
         const layer = Math.min(count-1, Math.floor(seed*count))
-        const [px,py] = f.ports[vco]
-        const beam = progress < 0 ? 0 : Math.min(1,progress*10)
-        const radius = Math.max(1, r*gl.drawingBufferHeight)
+        const [a,b,c] = ports[vco].position
+        const [dx,dy,dz] = transform(view, [a-position[0], b-position[1], c-position[2]])
+        const pixels = Math.max(1, r*gl.drawingBufferHeight)
         setUniforms(program, {
-          body: [x,y,r,.85-i*1.7/MAX_ROCKS], rotation: tumble(seed,angle), layer,
-          sun: direction(.6 + .38*(sx-x), .48 + .36*(y-sy), .33),
-          port: direction(px-x, y-py, .12),
-          pigment: pigments[layer % pigments.length], tint: f.lights[vco], level: f.levels[vco],
-          lod: Math.max(0, Math.log2(height/(Math.PI*radius))-.65),
-          pod: flags & 1, openPort: flags >= 2 ? 1 : 0, beam,
+          body: [...position, radius], rotation: tumble(seed,angle), layer,
+          port: direction(dx,dy,dz || .001),
+          pigment: pigments[layer % pigments.length], tint: lights[vco], level: signals[vco].level,
+          lod: Math.max(0, Math.log2(height/(Math.PI*pixels))-.65),
+          pod: Number(payload.kind === 'pod'), openPort: Number(ports[vco].open),
+          beam: Math.max(0, Math.min(1, beam*10)),
         })
         gl.vertexAttribPointer(0,3,gl.SHORT,false,0,layer*vertices*6)
         gl.drawElements(gl.TRIANGLES,length,gl.UNSIGNED_SHORT,0)
       }
       gl.disable(gl.CULL_FACE)
-      gl.disable(gl.DEPTH_TEST)
       gl.bindVertexArray(null)
     },
     dispose() {

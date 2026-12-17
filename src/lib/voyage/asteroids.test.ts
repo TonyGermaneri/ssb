@@ -26,8 +26,8 @@ it('registers each Blender sculpt to its surface maps and keeps it inside the cl
     expect(radialError / vertices).toBeLessThan(.02)
     expect(occlusion / vertices).toBeGreaterThan(.3)
     expect(occlusion / vertices).toBeLessThan(.99)
-    // The vertex shader projects with w = 1 - .07*z.
-    expect(outer / Math.sqrt(1 - (.07 * outer) ** 2)).toBeLessThan(1.25)
+    // Field.at allows 25% beyond the nominal radius for the irregular silhouette.
+    expect(outer).toBeLessThan(1.25)
   }
 })
 

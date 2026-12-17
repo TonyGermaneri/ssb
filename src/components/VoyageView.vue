@@ -7,12 +7,13 @@ import { padControl, type PadId } from '../lib/play/padControl'
 import { ringPoint, setRingPoint } from '../lib/garden/garden'
 import { VoyageSignal } from '../lib/voyage/signal'
 import { OrbitCamera } from '../lib/voyage/camera'
+import { Course, fitShip, SceneCamera } from '../lib/voyage/course'
 import { Flight } from '../lib/voyage/flight'
 import { LEVEL, Rig } from '../lib/voyage/rig'
 import { DEFAULT_ERA, eraOf, ERAS, HEIGHT, UNIT, WIDTH } from '../lib/voyage/fleet'
 import HullLighting from './voyage/HullLighting.vue'
 import { Field, MAX_ROCKS, shipPose, type Port, type Rock } from '../lib/voyage/field'
-import { DEEP, HIGHLIGHT, INK, SECTION_NAMES, SHIP_BOX, type Part } from '../lib/voyage/ship'
+import { DEEP, HIGHLIGHT, INK, SECTION_NAMES, type Part } from '../lib/voyage/ship'
 import { Space } from '../lib/voyage/space'
 import { voyageFades } from '../lib/voyage/stitch'
 import type { Sound } from '../types'
@@ -155,6 +156,7 @@ watch(
 
 // ── the field ──
 const field = new Field()
+const course = new Course()
 const cooldown = [0, 0, 0]
 const flashes: [number, number, number, number][] = [0, 1, 2].map(() => [0, 0, 99, 0])
 const lastCatch = ref('')
@@ -178,24 +180,8 @@ function spawn(ports: Port[]) {
   // the VCO with the fewest on their way, at random among equals
   want.sort((a, b) => counts[a] - counts[b] || Math.random() - 0.5)
   const vco = want[0]
-  const port = ports[vco]
-  const A = size.w / Math.max(1, size.h)
-  const seed = Math.random()
   const payload = payloadFor(vco)
-  if (!payload) return
-  // a line that passes near the port -- or not quite: about half come close enough
-  const y = Math.min(0.94, Math.max(0.06, port.y + (Math.random() - 0.5) * 0.5))
-  field.add({
-    vco,
-    x: A + 0.15,
-    y,
-    vx: -(0.08 + Math.random() * 0.07),
-    vy: (port.y - y) * (Math.random() * 0.03),
-    r: payload.kind === 'pod' ? 0.05 : 0.036 + Math.random() * 0.026,
-    spin: (Math.random() - 0.5) * 1.2,
-    seed,
-    payload,
-  })
+  if (payload) field.spawn(ports[vco], payload, course)
 }
 
 /**
@@ -218,10 +204,10 @@ function payloadFor(vco: number): Rock['payload'] | null {
 const portOpen = (vco: number) => !!layerOf(vco) && prefs.beams[vco] && t >= cooldown[vco]
 
 /** A rock in: its sound into its VCO, crossfaded; a pod, the garden's next clip now. */
-function caught(r: Pick<Rock, 'vco' | 'x' | 'y' | 'payload'>, t: number) {
+function caught(r: Pick<Rock, 'vco' | 'payload'>, t: number) {
   const i = r.vco
   const slot = slots.value[i]
-  flashes[i] = [r.x, r.y, 0, 1]
+  flashes[i] = [0, 0, 0, 1]
   cooldown[i] = t + prefs.gap
   caughtAt.value = t
   if (!slot) return
@@ -245,13 +231,10 @@ function caught(r: Pick<Rock, 'vco' | 'x' | 'y' | 'payload'>, t: number) {
 // ── the frame ──
 const root = ref<HTMLDivElement>()
 const canvas = ref<HTMLCanvasElement>()
-const shipWrap = ref<HTMLDivElement>()
 const hull = ref<InstanceType<typeof HullLighting>>()
-/** where the ship rests (screen units) and its scale: its layers are drawn there; the bob moves them as a whole */
-const shipRest = computed(() => ({ x: (size.w / Math.max(1, size.h)) * 0.48, y: 0.5 }))
 // The display can zoom without changing the simulation's catch radius.
 const lens = computed(() => Math.tan(54 * Math.PI / 360) / Math.tan(prefs.fov * Math.PI / 360))
-const baseScale = computed(() => Math.min((0.77 * size.w) / SHIP_BOX.w, (0.78 * size.h) / SHIP_BOX.h) * lens.value)
+const baseScale = computed(() => fitShip(size.w / Math.max(1, size.h)) * size.h * lens.value)
 const shipScale = computed(() => baseScale.value * camera.zoom)
 const labelEls: (SVGGElement | null)[] = []
 const size = reactive({ w: 1200, h: 800 })
@@ -266,19 +249,8 @@ let bobT = 0
 let shipK = 1
 let pose = shipPose(0, 1.5)
 
-/** Automatic catches stay in the unzoomed flight frame. */
-function screenPorts(automatic = false): Port[] {
-  const points = automatic ? rig.lockPoints : rig.lamps
-  const stride = automatic ? 3 : 9
-  const k = (automatic ? baseScale.value : shipK) * UNIT / Math.max(1, size.h)
-  const c = Math.cos(pose.tilt), s = Math.sin(pose.tilt)
-  const x = pose.x - (automatic ? camera.offsetX : 0)
-  const y = pose.y - (automatic ? camera.offsetY : 0)
-  return rig.model.lamps.map((_, vco) => {
-    const dx = (points[stride*vco] - WIDTH/2) * k
-    const dy = (points[stride*vco+1] - HEIGHT/2) * k
-    return { vco, x: x + c*dx - s*dy, y: y + s*dx + c*dy, open: portOpen(vco) }
-  })
+function ports(): Port[] {
+  return rig.lockPoints.map((position, vco) => ({ position, vco, open: portOpen(vco) }))
 }
 
 function loop(now: number) {
@@ -298,9 +270,6 @@ function loop(now: number) {
   if (moving) bobT += dt
   const A = size.w / Math.max(1, size.h)
   pose = shipPose(bobT, A)
-  pose.x += A * .055
-  pose.y = .5 + (pose.y - .5) * .48
-  pose.tilt *= .55
   if (hull.value?.lit) {
     if (moving) flight.step(dt, signals)
     rig.update(flight, camera)
@@ -313,30 +282,26 @@ function loop(now: number) {
   pose.x += camera.offsetX
   pose.y += camera.offsetY
   shipK = shipScale.value
-  // the bob, moved by the compositor: the ship's layers are painted where it rests and slid / turned from there
-  const rest = shipRest.value
-  const wrap = shipWrap.value
-  if (wrap) {
-    const tf = `translate(${((pose.x - rest.x) * size.h).toFixed(1)}px, ${((pose.y - rest.y) * size.h).toFixed(1)}px) rotate(${((pose.tilt * 180) / Math.PI).toFixed(2)}deg)`
-    if (wrap.style.transform !== tf) wrap.style.transform = tf
-  }
-  focusPart(dt)
-  hull.value?.frame(t, signals, rig, selection)
-  // the ports, where the ship has bobbed to
-  const ports = screenPorts()
-  const lockPorts = screenPorts(true)
+  course.advance(dt, rig)
+  const scene = new SceneCamera(rig, pose, shipK * UNIT / Math.max(1, size.h), A, course)
+  const targets = ports()
   spawnIn -= dt
   if (spawnIn <= 0) {
-    spawn(lockPorts)
+    spawn(targets)
     spawnIn = (9 - prefs.density * 7) * (0.6 + Math.random() * 0.8)
   }
-  for (const r of field.step(dt, ports, lockPorts)) caught(r, t)
+  for (const r of field.step(dt, targets, course.step)) caught(r, t)
+  field.project(scene)
+  focusPart(dt)
   for (let i = 0; i < 3; i++) {
     const bm = field.beaming(i)
     if (beaming[i] !== bm) beaming[i] = bm
     // (in fiftieths: a reactive write every frame re-rendered the whole view sixty times a second)
     const c = cooldown[i] > t ? Math.ceil(((cooldown[i] - t) / Math.max(1, prefs.gap)) * 50) / 50 : 0
     if (cool[i] !== c) cool[i] = c
+    const [x, y] = scene.project(targets[i].position)
+    flashes[i][0] = x
+    flashes[i][1] = y
     flashes[i][2] += dt
     controls[i].flush()
   }
@@ -345,25 +310,25 @@ function loop(now: number) {
   const lv: [number, number, number] = [signals[0].level, signals[1].level, signals[2].level]
   const bass = Math.max(signals[0].bass, signals[1].bass, signals[2].bass)
   const treble = Math.max(signals[0].treble, signals[1].treble, signals[2].treble)
-  const backdrop = camera.backdrop
+  hull.value?.frame(t, signals, rig, selection, scene, field.rocks, targets)
   const sp = space.value
   if (sp && !sp.lost) {
     const E = era.value
     sp.frame({
       time: t,
       decade: (Number(E.id) - 1950) / 10,
-      backdrop,
-      lens: lens.value,
+      scene,
+      dt,
+      lens: lens.value * camera.zoom,
       px: (canvas.value?.width ?? size.w) / Math.max(1, size.w),
-      ship: [pose.x, pose.y],
-      ports: ports.map((p) => [p.x, p.y, beaming[p.vco] ? 1 : 0, p.open ? 1 : 0]),
+      ports: targets.map((p, i) => [flashes[i][0], flashes[i][1], beaming[i] ? 1 : 0, p.open ? 1 : 0]),
       flashes,
       levels: lv,
       bass,
       treble,
       rocks: field.rocks.map((r) => ({
         a: [r.x, r.y, r.r, r.angle],
-        b: [r.vco, r.beam, r.seed, (r.payload.kind === 'pod' ? 1 : 0) + (ports[r.vco].open ? 2 : 0)],
+        b: [r.vco, r.beam, r.seed, (r.payload.kind === 'pod' ? 1 : 0) + (targets[r.vco].open ? 2 : 0)],
       })),
       lights: E.lightColors,
       planet: E.planetColor,
@@ -374,11 +339,11 @@ function loop(now: number) {
   } else if (sp?.lost) glOk.value = false
   if (air.value && !air.value.lost) {
     const at = era.value.atmosphere
-    const k = (airEl.value?.width ?? size.w) / Math.max(1, size.w)
+    const h = airEl.value?.height ?? size.h
     air.value.frame({
       time: t,
-      sun: [k * (size.w * .5 + (size.w * .31 - size.h * backdrop[0]) * lens.value),
-            k * size.h * (.5 - (.32 + backdrop[1]) * lens.value)],
+      scene,
+      sun: [scene.sun[0]*h, scene.sun[1]*h],
       sunC: [1, 0.9, 0.72],
       dust: at.dust * prefs.amount * 0.7,
       shafts: at.shafts * prefs.amount * 0.42,
@@ -387,7 +352,6 @@ function loop(now: number) {
       level: Math.max(...lv),
       fog: {
         amount: prefs.amount,
-        lens: lens.value,
         model: era.value,
         deck: rig.deck,
         pose: [pose.x, pose.y, shipK * UNIT / Math.max(1, size.h), pose.tilt],
@@ -400,7 +364,7 @@ function loop(now: number) {
     const el = labelEls[i]
     if (!el) continue
     const r = field.rocks[i]
-    if (!r) {
+    if (!r || r.r < .006) {
       el.style.opacity = '0'
       continue
     }
@@ -414,7 +378,7 @@ function loop(now: number) {
       rect.setAttribute('width', String(w))
     }
     el.querySelector('rect')!.setAttribute('stroke', HIGHLIGHT)
-    el.style.opacity = r.beam >= 0 ? String(Math.max(0, 1 - r.beam * 1.4)) : ports[r.vco].open ? '0.95' : '0.45'
+    el.style.opacity = r.beam >= 0 ? String(Math.max(0, 1 - r.beam * 1.4)) : targets[r.vco].open ? '0.95' : '0.45'
   }
 }
 
@@ -446,7 +410,8 @@ function partAt(pos: Point) {
   if (shipK <= 0) return null
   const p = filmPoint(pos, pose, size.h, shipK * UNIT)
   if (p.x < -50 || p.x > WIDTH + 50 || p.y < -50 || p.y > HEIGHT + 50) return null
-  const index = hull.value?.pick(rig, p.x, p.y) ?? 0
+  const rock = field.at(pos.x / size.h, pos.y / size.h)
+  const index = hull.value?.pick(rig, p.x, p.y, rock?.depth) ?? 0
   return era.value.parts[index-1] ?? null
 }
 
@@ -562,7 +527,7 @@ function finish(e?: PointerEvent) {
   if (stage.value?.hasPointerCapture(g.id)) stage.value.releasePointerCapture(g.id)
   const r = g.rock
   if (!up || g.moved || !r || r.beam >= 0 || !field.rocks.includes(r)) return
-  if (field.lock(r, screenPorts())) return
+  if (field.lock(r, ports())) return
   caughtAt.value = t
   lastCatch.value = !prefs.beams[r.vco] ? `VCO ${r.vco + 1}'s beam is off` : `VCO ${r.vco + 1}'s port is resting — ${Math.ceil(Math.max(0, cooldown[r.vco] - t))} s`
 }
@@ -699,7 +664,7 @@ const caption = computed(() => {
         @pointerup="finish" @pointercancel="finish" @lostpointercapture="finish"
         @wheel.prevent="wheel" @dblclick="resetAt"
       >
-        <!-- the rocks' names (under the ship: the rocks pass behind it) -->
+        <!-- Rock labels follow the projection used for picking. -->
         <g class="labels">
           <g v-for="i in MAX_ROCKS" :key="i" :ref="(el) => (labelEls[i - 1] = el as SVGGElement)" style="opacity: 0">
             <rect x="-30" y="-11" width="60" height="20" rx="10" :fill="INK" stroke-width="2" />
@@ -707,10 +672,10 @@ const caption = computed(() => {
           </g>
         </g>
       </svg>
-      <div ref="shipWrap" class="ship-wrap" :style="{ transformOrigin: `${shipRest.x * size.h}px ${shipRest.y * size.h}px` }">
+      <div class="ship-wrap">
         <HullLighting
-          ref="hull" :id="era.id" :x="shipRest.x * size.h" :y="shipRest.y * size.h"
-          :scale="shipScale * UNIT" :lens="lens" :amount="prefs.amount" :beaming="beaming"
+          ref="hull" :id="era.id" :width="size.w" :height="size.h"
+          :scale="shipScale * UNIT" :lens="lens * camera.zoom" :amount="prefs.amount" :beaming="beaming"
         />
       </div>
 
@@ -886,7 +851,6 @@ const caption = computed(() => {
   position: absolute;
   inset: 0;
   pointer-events: none;
-  will-change: transform;
 }
 .labels {
   pointer-events: none;

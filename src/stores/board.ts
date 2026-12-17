@@ -106,8 +106,9 @@ const uid = () => crypto.randomUUID()
 /** 2: the factory patches are made of AKWF waves; 3: every AKWF wave is a sound, and the built-in patches; 4: those
  *  patches with headroom for chords; 5: the built-ins dry (their chorus, delay and reverb mixes at 0; see upgradeFactory);
  *  6: AKWF's categories are wavetables, the board's waves and patches moved onto them (wavesToTables); 7: PRESS is
- *  the built-ins' WT BLEND (factory.ts pressBlends); 8: Voyage and its three model clips */
-const FACTORY_VERSION = 8
+ *  the built-ins' WT BLEND (factory.ts pressBlends); 8: Voyage and its three model clips;
+ *  9: Voyage's staggered clips and growing pads */
+const FACTORY_VERSION = 9
 /** AKWF's cycles are all this long: a table's WT SIZE */
 const AKWF_FRAMES = 600
 /** the global FX mixes at 0: how the built-in patches start */
@@ -2178,6 +2179,18 @@ export const useBoard = defineStore('board', () => {
       for (const fp of definitions) {
         await installClips(fp)
         if (!had.has(fp.id)) add.push(await buildPatch(fp, have))
+        else if (master.factoryVersion === 8 && fp.id === VOYAGE_PATCH.id) {
+          // Refresh the built-in before drafts are restored. Saved copies still
+          // reference the original four-second sounds under their old IDs.
+          for (const patch of patches.value.filter(p => p.factoryId === fp.id)) {
+            const { slots } = await buildPatch(fp, have)
+            slots.forEach((slot, i) => {
+              const old = patch.slots[i]
+              if (slot && old) slot.layer.id = old.layer.id
+            })
+            patch.slots = slots
+          }
+        }
       }
     } finally {
       // Keep the rest of the library playable if a bundled recording could not be fetched.
@@ -2279,9 +2292,10 @@ export const useBoard = defineStore('board', () => {
    */
   async function upgradeFactory() {
     // Boards with the previous catalog only need Voyage. Leave deliberately removed built-ins alone.
-    if (master.factoryVersion === 7) {
+    if (master.factoryVersion === 7 || master.factoryVersion === 8) {
       try {
-        await ensureVoyage()
+        if (master.factoryVersion === 7 || patches.value.some(p => p.factoryId === VOYAGE_PATCH.id))
+          await ensureVoyage()
         master.factoryVersion = FACTORY_VERSION
       } catch (e) {
         console.error(e)

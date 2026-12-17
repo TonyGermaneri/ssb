@@ -4,7 +4,6 @@ precision highp int;
 #include "light.glsl"
 in vec2 plumeUV;
 uniform vec3 axis[4];
-uniform vec4 frame;
 flat in int index;
 in vec2 corner;
 in vec2 pos;
@@ -74,7 +73,6 @@ void main() {
     light = jet(axis[i].z, drive, bands[2].w, bands[2].z);
   }
   vec2 edge = min(corner, 1.-corner);
-  vec2 sides = min(pos-frame.xy, frame.xy+frame.zw-pos);
-  light *= fx * smoothstep(0.,.095,min(edge.x,edge.y)) * smoothstep(0.,42.,min(sides.x,sides.y));
+  light *= fx * smoothstep(0.,.095,min(edge.x,edge.y));
   outColor = vec4(light,max(light.r,max(light.g,light.b)));
 }

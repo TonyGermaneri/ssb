@@ -1,3 +1,6 @@
+import { loadAsteroids } from './asteroids'
+import type { SceneCamera } from './course'
+import type { Port, Rock } from './field'
 import { unpackMesh } from './picking'
 import { createProgramInfo, createTexture, setUniforms } from 'twgl.js'
 import { HEIGHT, WIDTH, type Miniature } from './fleet'
@@ -42,10 +45,18 @@ export function createHull(canvas: HTMLCanvasElement) {
   const bands = new Float32Array(12)
   const level = new Float32Array(3)
   const beam = new Float32Array(3)
-  const frame = [FRAME.x, FRAME.y, FRAME.w, FRAME.h]
+  // The rocks and ship share a single depth buffer, including during an orbit.
+  const loading = new AbortController()
+  let asteroids: Awaited<ReturnType<typeof loadAsteroids>>
+  loadAsteroids(gl, loading.signal).then(belt => {
+    if (loading.signal.aborted) belt?.dispose()
+    else asteroids = belt
+  }).catch(error => {
+    if (!loading.signal.aborted) console.warn('[voyage] Asteroid field unavailable', error)
+  })
+  let colors: number[][] = []
   const camera = CAMERAS.flatMap((m) => Array.from(m))
   const textures: WebGLTexture[] = []
-  const idle = new Float32Array(4)
   let count = 0
   return {
     load(model: Miniature, mesh: ArrayBuffer, images: HTMLImageElement[]) {
@@ -67,7 +78,8 @@ export function createHull(canvas: HTMLCanvasElement) {
           mag: gl.LINEAR, auto: !map, colorspaceConversion: gl.NONE,
         }))
       }
-      const common = { tint: model.lights.flatMap(rgb), frame, distanceToShip: DISTANCE }
+      colors = model.lights.map(rgb)
+      const common = { tint: colors.flat(), distanceToShip: DISTANCE }
       const maps = Object.fromEntries(textures.map((texture, i) => [
         (i % 2 ? 'map' : 'film') + Math.floor(i/2), texture,
       ]))
@@ -76,7 +88,8 @@ export function createHull(canvas: HTMLCanvasElement) {
       gl.useProgram(lights.program)
       setUniforms(lights, common)
     },
-    draw(time: number, signals: VoyageSignal[], beaming: boolean[], fx: number, lens: number, rig: Rig, selection: Float32Array = idle) {
+    draw(time: number, signals: VoyageSignal[], beaming: boolean[], fx: number, lens: number, rig: Rig, selection: Float32Array,
+         scene: SceneCamera, rocks: Rock[], ports: Port[]) {
       if (!count || gl.isContextLost()) return
       for (let i = 0; i < 3; i++) {
         const v = signals[i]
@@ -87,7 +100,7 @@ export function createHull(canvas: HTMLCanvasElement) {
         level[i] = v.level
         beam[i] = Number(beaming[i])
       }
-      const common = { bands, level, beam, time, fx, lamp: rig.lamps }
+      const common = { bands, level, beam, time, fx, lamp: rig.lamps, frame: scene.film }
       gl.viewport(0, 0, gl.drawingBufferWidth, gl.drawingBufferHeight)
       gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT)
       gl.useProgram(hull.program)
@@ -95,6 +108,7 @@ export function createHull(canvas: HTMLCanvasElement) {
       gl.bindVertexArray(vao)
       gl.drawElements(gl.TRIANGLES, count, gl.UNSIGNED_INT, 0)
       gl.bindVertexArray(null)
+      asteroids?.draw(scene, rocks, ports, signals, colors, fx)
       gl.useProgram(lights.program)
       setUniforms(lights, { ...common, nozzle: rig.jets, axis: rig.axes })
       gl.enable(gl.BLEND)
@@ -104,6 +118,8 @@ export function createHull(canvas: HTMLCanvasElement) {
       gl.disable(gl.BLEND)
     },
     dispose() {
+      loading.abort()
+      asteroids?.dispose()
       for (const t of textures) gl.deleteTexture(t)
       gl.deleteBuffer(tags)
       gl.deleteBuffer(vbo)

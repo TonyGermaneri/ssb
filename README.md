@@ -89,9 +89,11 @@ stay as sounds of yours on their table at their wave, and the tables take the wa
 of the patch list. To start a drone, select VOYAGE, turn on **HLD** and play middle C once.
 On a fresh board, **Q** plays middle C. On an existing board, turn on keyboard PLAY in BOARD first if needed.
 Turn HLD off to release the drone.
-Its three VCOs start with stereo recordings made from separate Stable Audio 3 Small Music prompts in C, a warm pad,
-a pulsing bass drone and crystalline bells. Each plays immediately, with GRAIN at full length and no gap (bottom right).
-GROW is on for all three. Each VCO evolves from its own words and crossfades to a new take at its own pace. Until
+Its three VCOs start with stereo recordings made from separate Stable Audio 3 Small Music prompts in C.
+The warm pad starts at 4 seconds, the pulsing bass drone at 8 seconds and the crystalline bells at 12 seconds.
+Each VCO requests new takes of the same length. OFFSET staggers their first swaps by 1, 2 and 3 loops respectively.
+GROW is on for all three VCOs and every XY pad except GRAIN, which stays at full length with no gap (bottom right).
+Each VCO evolves from its own words and crossfades to a new take at its own pace. Until
 the default model is available, GROW uses SKETCH for subsequent takes. The original prompts are editable in the rack.
 
 **Built-in patches** include VOYAGE and 127 patches made of AKWF waves (each layer its wave's table, at that wave).
@@ -209,6 +211,10 @@ A sound dragged over a tab opens it, and dropped there fills that slot.
     the ship into a climb on attacks. Bass lifts the bow and bright overtones bring it down. A sustained
     drone takes the ship through slow, shallow turns. The audio can steer up to 8° to either side and
     pitch the bow up or down by 4°. The ship banks gently into each turn and levels out between them.
+
+    The flight path follows the bow with a short delay. Rocks, stars and mist pass from bow to stern
+    at different apparent speeds. From behind the engines, the field opens outward. Looking back at
+    the bow, it converges. Orbit and zoom move the whole view without changing the course or beam timing.
 
     Each VCO's audio drives its own lights. Bass feeds the keel lamps and exhaust, mids light the decks, and
     treble catches the beacons. Attacks send reflections across the hull and push light into the passing clouds.

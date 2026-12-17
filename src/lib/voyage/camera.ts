@@ -35,12 +35,6 @@ export class OrbitCamera {
     this.elevation = Math.max(-85*RAD, Math.min(85*RAD, this.elevation + dy*k))
   }
 
-  /** Subtle parallax for the distant sky. A full orbit closes seamlessly. */
-  get backdrop(): [number, number] {
-    const angle = this.azimuth - HOME.azimuth
-    return [.38 * Math.sin(angle), .24 * Math.sin(this.elevation - HOME.elevation) + .06 * (1 - Math.cos(angle))]
-  }
-
   reset() {
     this.offsetX = this.offsetY = 0
     this.zoom = 1

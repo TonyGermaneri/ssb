@@ -1,5 +1,5 @@
 #version 300 es
-uniform vec4 frame;
+uniform mat3 frame;
 uniform float distanceToShip;
 uniform vec3 lamp[9];
 uniform vec4 nozzle[4];
@@ -30,6 +30,6 @@ void main() {
     // thrust axis. Far-side jets disappear behind the hull.
     depth = engine.w + 4. + facing * plumeUV.x * engine.z / max(.4, projected);
   }
-  vec2 clip = ((pos - frame.xy) * 2. / frame.zw - 1.) * vec2(1., -1.);
-  gl_Position = vec4(clip, -2. * depth / (distanceToShip - depth), 1.);
+  vec2 clip = (frame * vec3(pos,1.)).xy;
+  gl_Position = vec4(clip, -.32 * depth / (distanceToShip - depth), 1.);
 }

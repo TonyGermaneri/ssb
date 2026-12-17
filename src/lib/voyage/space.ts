@@ -1,6 +1,8 @@
 /** The light pass accumulates trails from the VCO beacons and tractor beams.
  * The sky pass composites that light over the orbital backdrop and sound field. */
-import { loadAsteroids } from './asteroids'
+import { createStarlight } from './starlight'
+import { CAMERAS, DISTANCE, transform } from './rig'
+import type { SceneCamera } from './course'
 import cloud from '../../assets/voyage/cloud.webp'
 import orbit from './orbit.glsl?raw'
 import { MAX_ROCKS } from './field'
@@ -9,11 +11,10 @@ export interface SpaceFrame {
   time: number
   decade: number
   lens: number
-  backdrop: [number, number]
+  scene: SceneCamera
+  dt: number
   /** css px to canvas px */
   px: number
-  /** Ship centre in screen units. */
-  ship: [number, number]
   /** per VCO: port x, y, beaming 0..1, open 0/1 */
   ports: [number, number, number, number][]
   /** per VCO: the last catch's x, y, seconds since, strength */
@@ -40,7 +41,7 @@ precision highp float;
 uniform vec2 u_res;
 uniform float u_time;
 uniform float u_px;
-uniform vec2 u_ship;
+
 uniform vec4 u_port[3];
 uniform vec4 u_flash[3];
 uniform vec3 u_lv;
@@ -77,19 +78,22 @@ vec3 dream(float t) { return 0.5 + 0.5 * cos(TAU * (t + vec3(0.0, 0.33, 0.67)));
 const LIGHT = COMMON + /* glsl */ `
 uniform sampler2D u_prev;
 uniform float u_keep;
+uniform mat3 u_toLast;
+uniform vec3 u_delta, u_gate, u_lastGate;
+uniform float u_distance;
 void main() {
   vec2 frag = gl_FragCoord.xy;
   vec2 uv = frag / u_res;
   vec2 p = screenP(frag);
   float t = u_time;
-  // last frame's light: carried back past the ship (it sails on), a slow swirl about it, a breath of zoom
-  vec2 c = vec2(u_ship.x / aspect(), 1.0 - u_ship.y);
-  vec2 q = (uv - c) * vec2(aspect(), 1.0);
-  q = rot(0.0018) * q * 0.997;
-  vec2 warp = (vec2(noise(uv * 5.0 + t * 0.3), noise(uv * 5.0 - t * 0.27 + 9.0)) - 0.5) * 0.0035;
-  vec2 back = c + q / vec2(aspect(), 1.0) + vec2(0.0021, 0.0) + warp;
-  vec3 prev = texture(u_prev, back).rgb;
-  prev *= u_keep;
+  // Reproject the luminous wake at the focal distance. A right drag
+  // changes the view of the trail as well as the beacons producing it.
+  vec3 ray = vec3((p-u_gate.xy)/u_gate.z, -1.);
+  vec3 old = u_toLast * (ray*u_distance) + u_delta;
+  vec2 back = u_lastGate.xy + old.xy*u_lastGate.z/max(.001,-old.z);
+  back = vec2(back.x/aspect(),1.-back.y);
+  float inside = step(old.z,-.001) * step(0.,min(back.x,back.y)) * step(max(back.x,back.y),1.);
+  vec3 prev = texture(u_prev, back).rgb * u_keep * inside;
 
   vec3 e = vec3(0.0);
   // the ports: a pulse each, louder as its VCO is; blazing while it pulls
@@ -153,21 +157,6 @@ uniform sampler2D u_light;
 uniform vec3 u_planet;
 uniform float u_warp;
 const vec3 INK = vec3(0.141, 0.063, 0.212);
-vec3 stars(vec2 p, float scale, float speed, float seed, float t, float pop) {
-  vec2 q = p * scale + vec2(t * speed, seed);
-  vec2 id = floor(q);
-  vec2 f = fract(q) - 0.5;
-  float h = hash12(id + seed);
-  vec2 off = (hash22(id + seed * 1.7) - 0.5) * 0.6;
-  vec2 d = f - off;
-  float r = length(d);
-  float tw = 0.55 + 0.45 * sin(t * (1.5 + h * 5.0) + h * 40.0) * (0.6 + u_band.y);
-  float core = smoothstep(0.07, 0.0, r);
-  float spikes = max(0.0, 1.0 - abs(d.x * d.y) * 1400.0) * smoothstep(0.32, 0.0, r) * pop;
-  float on = step(0.86, h);
-  vec3 c = mix(vec3(1.0, 0.82, 0.62), vec3(0.7, 0.8, 1.0), fract(h * 13.0));
-  return c * (core * 1.4 + spikes * 0.7) * mix(1.0, tw, pop * 0.8 + 0.2) * on;
-}
 ${orbit}
 void main() {
   vec2 frag = gl_FragCoord.xy;
@@ -213,13 +202,22 @@ void main() { gl_Position = vec4(a, 0.0, 1.0); }`
 
 type Prog = { p: WebGLProgram; u: Map<string, WebGLUniformLocation | null> }
 
+// The two views are orthonormal. Map a camera ray through world space
+// into a different camera without introducing a seam at the orbit wrap.
+function relativeView(to: Float32Array, from: Float32Array) {
+  const result = new Float32Array(9)
+  for (let i=0; i<3; i++) for (let j=0; j<3; j++)
+    result[i*3+j] = to[j]*from[i] + to[j+3]*from[i+3] + to[j+6]*from[i+6]
+  return result
+}
+
 export class Space {
   lost = false
   private gl: WebGL2RenderingContext
   private cloud: WebGLTexture
   private dust = new Image()
-  private loading = new AbortController()
-  private asteroids: Awaited<ReturnType<typeof loadAsteroids>>
+  private stars: ReturnType<typeof createStarlight>
+  private previous?: SceneCamera
   private light: Prog
   private sky: Prog
   private tex: WebGLTexture[] = []
@@ -230,7 +228,7 @@ export class Space {
   private half = false
 
   static create(canvas: HTMLCanvasElement): Space | null {
-    const gl = canvas.getContext('webgl2', { antialias: true, depth: true, alpha: false, premultipliedAlpha: false, preserveDrawingBuffer: false })
+    const gl = canvas.getContext('webgl2', { antialias: false, depth: false, alpha: false, premultipliedAlpha: false, preserveDrawingBuffer: false })
     if (!gl) return null
     return new Space(canvas, gl)
   }
@@ -264,16 +262,9 @@ export class Space {
       gl.enableVertexAttribArray(loc)
       gl.vertexAttribPointer(loc, 2, gl.FLOAT, false, 0, 0)
     }
-    const { signal } = this.loading
-    loadAsteroids(gl, signal).then(belt => {
-      if (signal.aborted) belt?.dispose()
-      else this.asteroids = belt
-    }).catch(error => {
-      if (!signal.aborted) console.warn('[voyage] Asteroid field unavailable', error)
-    })
+    this.stars = createStarlight(gl, false)
     canvas.addEventListener('webglcontextlost', (e) => {
       e.preventDefault()
-      this.loading.abort()
       this.lost = true
     })
   }
@@ -334,7 +325,6 @@ export class Space {
     gl.uniform2f(this.loc(prog, 'u_res'), w, h)
     gl.uniform1f(this.loc(prog, 'u_time'), f.time)
     gl.uniform1f(this.loc(prog, 'u_px'), f.px)
-    gl.uniform2fv(this.loc(prog, 'u_ship'), f.ship)
     gl.uniform4fv(this.loc(prog, 'u_port'), f.ports.flat())
     gl.uniform4fv(this.loc(prog, 'u_flash'), f.flashes.flat())
     gl.uniform3fv(this.loc(prog, 'u_lv'), f.levels)
@@ -368,13 +358,27 @@ export class Space {
     const next = 1 - prev
     // 1: the light
     this.common(this.light, f, w, h)
-    gl.uniform1f(this.loc(this.light, 'u_keep'), 0.78 + 0.18 * f.trails)
+    const { scene } = f
+    const previous = this.previous ?? scene
+    this.previous = scene
+    const [dx,dy,dz] = scene.eye.map((x,i) => x - previous.eye[i])
+    gl.uniformMatrix3fv(this.loc(this.light, 'u_toLast'), false, relativeView(previous.view, scene.view))
+    gl.uniform3fv(this.loc(this.light, 'u_delta'), transform(previous.view, [dx,dy,dz]))
+    gl.uniform3fv(this.loc(this.light, 'u_gate'), scene.gate)
+    gl.uniform3fv(this.loc(this.light, 'u_lastGate'), previous.gate)
+    gl.uniform1f(this.loc(this.light, 'u_distance'), DISTANCE)
+    gl.uniform1f(this.loc(this.light, 'u_keep'), Math.pow(.78 + .18*f.trails, f.dt*60))
     gl.activeTexture(gl.TEXTURE0)
     gl.bindTexture(gl.TEXTURE_2D, this.tex[prev])
     gl.uniform1i(this.loc(this.light, 'u_prev'), 0)
     gl.bindFramebuffer(gl.FRAMEBUFFER, this.fbo[next])
     gl.viewport(0, 0, w, h)
     gl.drawArrays(gl.TRIANGLES, 0, 3)
+    // Reuse the old buffer once its trails have been sampled. The planets
+    // in the sky pass then occlude the stars without occluding the beams.
+    gl.bindFramebuffer(gl.FRAMEBUFFER, this.fbo[prev])
+    gl.clear(gl.COLOR_BUFFER_BIT)
+    this.stars.draw(scene, f.time, f.treble)
     // 2: the sky, with it
     this.common(this.sky, f, w, h)
     gl.bindTexture(gl.TEXTURE_2D, this.tex[next])
@@ -384,22 +388,24 @@ export class Space {
     gl.uniform1i(this.loc(this.sky, 'u_cloud'), 1)
     gl.uniform1f(this.loc(this.sky, 'u_decade'), f.decade)
     gl.uniform1f(this.loc(this.sky, 'u_lens'), f.lens)
-    gl.uniform2fv(this.loc(this.sky, 'u_backdrop'), f.backdrop)
+    gl.uniformMatrix3fv(this.loc(this.sky, 'u_home'), false, relativeView(CAMERAS[0], scene.view))
+    gl.uniform3fv(this.loc(this.sky, 'u_gate'), scene.gate)
+    gl.uniform1f(this.loc(this.sky, 'u_focal'), scene.homeFocal)
+    gl.activeTexture(gl.TEXTURE2)
+    gl.bindTexture(gl.TEXTURE_2D, this.tex[prev])
+    gl.uniform1i(this.loc(this.sky, 'u_stars'), 2)
     gl.activeTexture(gl.TEXTURE0)
     gl.uniform3fv(this.loc(this.sky, 'u_planet'), f.planet)
     gl.uniform1f(this.loc(this.sky, 'u_warp'), Math.max(0, f.warp))
     gl.bindFramebuffer(gl.FRAMEBUFFER, null)
     gl.viewport(0, 0, w, h)
     gl.drawArrays(gl.TRIANGLES, 0, 3)
-    // 3: depth-tested stone in front of the sky and behind the ship.
-    this.asteroids?.draw(f)
     this.cur = next
   }
 
   dispose() {
     const gl = this.gl
-    this.loading.abort()
-    this.asteroids?.dispose()
+    this.stars.dispose()
     this.dust.onload = null
     gl.deleteTexture(this.cloud)
     for (const t of this.tex) gl.deleteTexture(t)

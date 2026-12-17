@@ -3,7 +3,9 @@ precision highp float;
 precision highp sampler2DArray;
 
 in vec3 stone;
-uniform mat3 rotation;
+uniform mat3 rotation, view;
+uniform vec4 body;
+uniform float distanceToShip;
 uniform sampler2DArray relief, deposits;
 uniform vec3 sun, port, tint, pigment;
 uniform float layer, lod, level, beam, pod, openPort, amount;
@@ -37,23 +39,24 @@ void main() {
   vec3 coord = uv(radial);
   vec4 sampleN = textureLod(relief, coord, lod);
   vec4 mineral = textureLod(deposits, coord, lod);
-  vec3 n = normalize(rotation * (sampleN.rgb*2.-1.));
-  vec3 view = normalize(vec3(0.,0.,14.3) - rotation*stone);
+  mat3 surface = view * rotation;
+  vec3 n = normalize(surface * (sampleN.rgb*2.-1.));
+  vec3 eye = normalize(vec3(0.,0.,distanceToShip) - view*(body.xyz + body.w*rotation*stone));
   float diffuse = max(0., dot(n,sun));
-  float shadow = diffuse > 0. ? visibility(radial * sampleN.a*1.25, sun*rotation) : 0.;
+  float shadow = diffuse > 0. ? visibility(radial * sampleN.a*1.25, sun*surface) : 0.;
   float ao = mineral.a;
   float ore = mineral.g;
   float grit = mineral.b;
-  float grazing = 1.-max(dot(n,view),0.);
+  float grazing = 1.-max(dot(n,eye),0.);
   float rim = grazing*grazing*grazing;
   vec3 albedo = mix(pigment, vec3(.97,.87,.72), .32*grit) * mineral.r;
   vec3 light = vec3(1.36,1.19,1.02) * diffuse * shadow;
   // Cool planetary bounce and a broad grazing rim from the dust lane.
-  vec3 edge = normalize(vec3(-.72,.48,-.50));
+  vec3 edge = normalize(vec3(-.72,-.48,-.50));
   float side = max(0.,dot(n,edge));
-  light += ao * (vec3(.122,.16,.205) + vec3(.07,.135,.21)*max(0.,-n.y)
+  light += ao * (vec3(.122,.16,.205) + vec3(.07,.135,.21)*max(0.,n.y)
             + vec3(.42,.59,.77) * side * (.53 + 1.25*rim));
-  vec3 reflected = reflect(-view,n);
+  vec3 reflected = reflect(-eye,n);
   float glint = pow(max(0.,dot(reflected,sun)),24.) * shadow;
   vec3 lit = albedo * light * (.45+.55*ao);
   lit += vec3(1.,.95,.88) * glint * (.06+.31*grit+.4*ore);

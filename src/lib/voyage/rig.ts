@@ -21,8 +21,7 @@ export const CAMERAS = [
 
 /** V_camera × R_flight. Orbit moves the observer around the world Z axis
  * and above/below the equator. Pitch and bank stay local to the vessel. */
-function orient(out: Float32Array, pov: typeof HOME, { yaw, pitch, roll }: Attitude) {
-  const basis = camera(pov.azimuth, pov.elevation)
+function orient(out: Float32Array, basis: Float32Array, { yaw, pitch, roll }: Attitude) {
   const cy = Math.cos(yaw), sy = Math.sin(yaw)
   const cp = Math.cos(pitch), sp = Math.sin(pitch)
   const cr = Math.cos(roll), sr = Math.sin(roll)
@@ -54,6 +53,12 @@ function onDeck(gate: Gate, u: number, v: number, side: number): XYZ {
   return [x + ray(0) * t, side, z + ray(6) * t]
 }
 
+const IDENTITY = new Float32Array([1,0,0, 0,1,0, 0,0,1])
+
+export function transform(m: Float32Array, [x, y, z]: XYZ): XYZ {
+  return [m[0]*x + m[3]*y + m[6]*z, m[1]*x + m[4]*y + m[7]*z, m[2]*x + m[5]*y + m[8]*z]
+}
+
 export const LEVEL: Attitude = { yaw: 0, pitch: 0, roll: 0 }
 const limit = (n: number) => Math.max(0, Math.min(1, n))
 
@@ -61,8 +66,10 @@ const limit = (n: number) => Math.max(0, Math.min(1, n))
 export class Rig {
   readonly view = new Float32Array(9)
   readonly lamps = new Float32Array(27)
-  readonly lockPoints = new Float32Array(9)
-  private readonly flightView = new Float32Array(9)
+  // Ship to world, world to camera. World positions are relative to the ship in metres.
+  readonly world = new Float32Array(9)
+  sight = CAMERAS[0]
+  readonly lockPoints: XYZ[] = []
   readonly jets = new Float32Array(16)
   readonly axes = new Float32Array(12)
   readonly deck = new Float32Array(9)
@@ -101,10 +108,11 @@ export class Rig {
 
   update(attitude: Attitude, pov = HOME) {
     const m = this.view
-    orient(m, pov, attitude)
-    orient(this.flightView, HOME, attitude)
+    this.sight = camera(pov.azimuth, pov.elevation)
+    orient(m, this.sight, attitude)
+    orient(this.world, IDENTITY, attitude)
     for (const [i, group] of this.model.lamps.entries()) {
-      this.lockPoints.set(project(this.flightView, this.model.views[0], group[0]), i*3)
+      this.lockPoints[i] = transform(this.world, group[0])
     }
     const offset = Math.hypot(Math.sin((pov.azimuth-HOME.azimuth)/2), Math.sin((pov.elevation-HOME.elevation)/2))
     const blend = limit(offset * 3)

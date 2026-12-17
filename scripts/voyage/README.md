@@ -42,7 +42,9 @@ The film gate spans 700 units at 9:4, measured from the top left. Cycles traces 
 
 `flight.ts` integrates VCO levels, frequency bands and attacks into the ship's heading, climb and bank. `camera.ts` maintains the operator's viewing angle separately from flight. `rig.ts` projects the model, beam targets, exhaust and playable controls through one camera. The approximate bounds in `fleet.ts` affect only the mist.
 
-The hull shader checks the film depths to select the correct surfaces as engine banks, decks and fittings pass in front of each other. A second draw uses the same depth buffer for the exhaust and lamps. Only the selected ship needs to be resident on the GPU. The centre film keeps the instrument playable while loading or without WebGL2.
+In `course.ts`, the velocity follows the ship's local +X axis with a short lag. The distance travelled moves the eye through fixed star and dust volumes. The same displacement moves rocks relative to the ship in Blender metres. Beam captures use those positions and the ports' world coordinates before projection, so moving the camera cannot trigger a new sound.
+
+The hull shader checks the film depths to select the correct surfaces as engine banks, decks and fittings pass in front of each other. The rocks, exhaust and lamps share the hull's depth buffer. The sky and foreground passes use the same camera and film gate. Only the selected ship needs to be resident on the GPU. The centre film keeps the instrument playable while loading or without WebGL2.
 
 ## Playable assemblies
 

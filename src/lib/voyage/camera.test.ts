@@ -16,7 +16,6 @@ it('orbits horizontally, limits elevation and returns to the original POV', () =
   camera.drag(800, 0, 800)
   rig.update(LEVEL, camera)
   expect(rig.view).toEqual(home)
-  expect(camera.backdrop[0]).toBeCloseTo(0)
   camera.drag(0, 6000, 800)
   expect(camera.elevation).toBeCloseTo(85*RAD)
   camera.drag(0, -6000, 800)
@@ -24,7 +23,7 @@ it('orbits horizontally, limits elevation and returns to the original POV', () =
   camera.reset()
   expect(camera.azimuth).toBe(HOME.azimuth)
   expect(camera.elevation).toBe(HOME.elevation)
-  expect(camera.backdrop).toEqual([0, 0])
+  expect(camera.zoom).toBe(1)
 })
 
 it('keeps the same flight and automatic beam targets during and after camera drags', () => {

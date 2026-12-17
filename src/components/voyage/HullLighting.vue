@@ -1,24 +1,26 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { FLEET, HEIGHT, WIDTH, meshOf, plateOf, surfaceOf } from '../../lib/voyage/fleet'
-import { createHull, FRAME } from '../../lib/voyage/hullGL'
+import type { Rock, Port } from '../../lib/voyage/field'
+import type { SceneCamera } from '../../lib/voyage/course'
+import { createHull } from '../../lib/voyage/hullGL'
 import { HullPicker } from '../../lib/voyage/picking'
 import { EXPOSURES, type Rig } from '../../lib/voyage/rig'
 import type { VoyageSignal } from '../../lib/voyage/signal'
 
-const props = defineProps<{ id: string; x: number; y: number; scale: number; lens: number; amount: number; beaming: boolean[] }>()
+const props = defineProps<{ id: string; width: number; height: number; scale: number; lens: number; amount: number; beaming: boolean[] }>()
 const canvas = ref<HTMLCanvasElement>()
 const lit = ref(false)
 let hull: ReturnType<typeof createHull> = null
 let picker: HullPicker | null = null
 let loading: AbortController | undefined
 const box = (x: number, y: number, w: number, h: number) => ({
-  left: `${props.x + (x - WIDTH / 2) * props.scale}px`,
-  top: `${props.y + (y - HEIGHT / 2) * props.scale}px`,
+  left: `${props.width * .535 + (x - WIDTH / 2) * props.scale}px`,
+  top: `${props.height * .5 + (y - HEIGHT / 2) * props.scale}px`,
   width: `${w * props.scale}px`,
   height: `${h * props.scale}px`,
 })
-const pixels = computed(() => Math.min(4096 / FRAME.w, props.scale * (window.devicePixelRatio || 1)))
+const pixels = computed(() => Math.min(4096 / Math.max(props.width, props.height), window.devicePixelRatio || 1))
 
 async function mesh(id: string, signal: AbortSignal) {
   const response = await fetch(meshOf(id), { signal })
@@ -76,11 +78,11 @@ onBeforeUnmount(() => {
 })
 defineExpose({
   lit,
-  pick(rig: Rig, x: number, y: number) {
-    return picker?.pick(rig, x, y) ?? 0
+  pick(rig: Rig, x: number, y: number, inFrontOf?: number) {
+    return picker?.pick(rig, x, y, inFrontOf) ?? 0
   },
-  frame(time: number, signals: VoyageSignal[], rig: Rig, selection: Float32Array) {
-    if (lit.value) hull?.draw(time, signals, props.beaming, props.amount, props.lens, rig, selection)
+  frame(time: number, signals: VoyageSignal[], rig: Rig, selection: Float32Array, scene: SceneCamera, rocks: Rock[], ports: Port[]) {
+    if (lit.value) hull?.draw(time, signals, props.beaming, props.amount, props.lens, rig, selection, scene, rocks, ports)
   },
 })
 </script>
@@ -90,9 +92,9 @@ defineExpose({
   <canvas
     ref="canvas"
     :class="{ hidden: !lit }"
-    :style="box(FRAME.x, FRAME.y, FRAME.w, FRAME.h)"
-    :width="Math.max(1, Math.round(FRAME.w * pixels))"
-    :height="Math.max(1, Math.round(FRAME.h * pixels))"
+    style="inset: 0; width: 100%; height: 100%"
+    :width="Math.max(1, Math.round(width * pixels))"
+    :height="Math.max(1, Math.round(height * pixels))"
     @webglcontextlost="lost"
     @webglcontextrestored="start"
   />

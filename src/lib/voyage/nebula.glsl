@@ -6,10 +6,19 @@ uniform vec4 u_bounds[3];  // section centres and half extents relative to centr
 uniform vec3 u_light[3];
 uniform vec3 u_power;
 uniform float u_fog;
-uniform float u_lens;
+uniform mat3 u_view;
+uniform vec3 u_gate, u_eye;
+uniform float u_distance;
+uniform highp sampler3D u_volume;
+
+// A repeating 64-cell volume, sampled with trilinear filtering.
+float cloud(vec3 p) { return texture(u_volume, p/64.).r; }
 
 vec3 nebula(vec2 screen) {
   float cs = cos(u_pose.w), sn = sin(u_pose.w);
+  // The side profile turns edge-on as the camera crosses the centreline.
+  // Ease out that approximation through the crossing to avoid a flipped wake.
+  float profile = smoothstep(0.,.32,abs(dot(u_view[0].xy,vec2(cs,sn))));
   vec2 local = mat2(cs, -sn, sn, cs) * (screen - u_pose.xy) / u_pose.z;
   local = (inverse(u_deck) * vec3(local, 1.)).xy;
   float edge = 1.e4;
@@ -32,7 +41,7 @@ vec3 nebula(vec2 screen) {
   // The bow splits the flow, the jets entrain it into vortices downwind.
   vec2 flow = vec2(14.*split + aft*31., (1.-2.*smoothstep(-28.,28.,side))*split*32. + wake*30.);
   flow = mat2(cs, sn, -sn, cs) * mat2(u_deck) * (flow + pressure);
-  vec2 view = (screen - vec2(.5*u_res.x/u_res.y, .5)) / u_lens;
+  mat3 world = transpose(u_view);
   vec3 sum = vec3(0);
   float transmission = 1.;
   for (int j = 0; j < 5; ++j) {
@@ -40,31 +49,20 @@ vec3 nebula(vec2 screen) {
     float focus = 1. - depth;
     // The closer the slice, the larger its structures and the faster they cross
     // the film gate. Removing fine octaves approximates a widening blur circle.
-    vec2 uv = (view + flow*u_pose.z*focus/u_lens) * (3.25 - 1.55*depth);
-    uv += vec2(u_time*(.14 + depth*.22), 9.47*depth + .03*u_time);
-    vec2 curl = vec2(noise(uv+7.1), noise(uv*1.18+18.2));
-    vec2 v = uv + .83*curl;
-    float body = .62*noise(v) + .27*noise(v*2.23) + .11*noise(v*4.65);
-    body += focus * (.14*(noise(v*10.3) - .5) + .08*(noise(v*24.1) - .5));
+    vec3 ray = world * vec3((screen + flow*u_pose.z*focus*profile - u_gate.xy)/u_gate.z, -1.);
+    vec3 uv = (u_eye + ray * u_distance*(1. - .61*depth)) / 174.;
+    vec2 curl = vec2(cloud(uv+7.1), cloud(uv*1.18+18.2));
+    vec3 v = uv + .83*vec3(curl,0.);
+    float body = .62*cloud(v) + .27*cloud(v*2.23) + .11*cloud(v*4.65);
+    body += focus * (.14*(cloud(v*10.3) - .5) + .08*(cloud(v*24.1) - .5));
     float fog = smoothstep(.46,.78,body) * (.22 - .125*depth);
-    fog *= mix(1., smoothstep(-26., 27., edge), focus);
+    fog *= mix(1., smoothstep(-26., 27., edge), focus*profile);
     float ridge = exp(-abs(edge-17.)*.056);
     vec3 scattering = mix(vec3(.16, .29, .42), vec3(.58,.71,.79), body);
-    scattering *= .45 + .85*curl.x + ridge*.67*focus;
-    scattering += (bounce + aft * vec3(.23,.47,.85) * (.6 + u_power.z)) * focus;
+    scattering *= .45 + .85*curl.x + ridge*.67*focus*profile;
+    scattering += (bounce + aft * vec3(.23,.47,.85) * (.6 + u_power.z)) * focus*profile;
     sum += transmission * scattering * fog;
     transmission *= 1. - fog;
   }
   return sum;
-}
-
-// Defocused dust close to the lens. Rounded aperture disks with a thin bright lip.
-float bokeh(vec2 p) {
-  vec2 q = p * 4.3 + vec2(u_time*.49, u_time*.021);
-  vec2 id = floor(q);
-  float h = hash12(id+11.);
-  if (h < .82) return 0.;
-  vec2 v = fract(q) - .5 + vec2(hash12(id), hash12(id+4.))*.52 - .26;
-  float r = length(v*vec2(1.24,1.)) / (.043 + .169*hash12(id+12.));
-  return (.42*(1.-smoothstep(.7,1.2,r)) + .23*exp(-14.*abs(r-.86))) * (h-.82);
 }

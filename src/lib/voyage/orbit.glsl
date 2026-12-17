@@ -3,23 +3,35 @@
 uniform sampler2D u_cloud;
 uniform float u_decade;
 uniform float u_lens;
-uniform vec2 u_backdrop;
-vec3 orbit(vec2 p, float t, float A) {
-  vec2 aim = vec2(A*.5, .5);
-  p = aim + (p - aim) / u_lens + u_backdrop;
-  vec2 uv = vec2(p.x / A, p.y);
-  vec2 drift = vec2(.016 * sin(t*.032), .008 * cos(t*.025));
-  // Pick a different stretch of the dust lane for each flight.
-  float crop = .72 + .24 * cos(u_decade * 2.1);
-  vec2 tc = (uv - .5) * crop * min(1., u_lens) + .5 + drift;
+uniform sampler2D u_stars;
+uniform mat3 u_home;
+uniform vec3 u_gate;
+uniform float u_focal;
+
+// A sky seen along world rays, including above the poles and behind the
+// resting camera. Blend the three projections before any plane turns edge-on.
+vec3 dustLane(vec2 p, float A) {
+  float crop = .72 + .24*cos(u_decade * 2.1);
+  vec2 tc = p * vec2(1./A,1.) * (u_focal * crop) + .5;
+  // Warp the mirrored texture coordinates so a wide shot never reveals
+  // straight reflection axes in the dust lane.
+  tc += .21*(vec2(noise(tc*3.2+5.), noise(tc*2.7+13.))-.5);
   tc += vec2(sin(u_decade*1.7), cos(u_decade*3.2)) * (.96-crop) * .44;
   if (mod(u_decade, 2.) < .5) tc.x = 1. - tc.x;
+  return textureLod(u_cloud, tc, .5 + 1.32*u_lens*u_amt).rgb;
+}
+vec3 orbit(vec2 screen, float t, float A) {
+  vec3 ray = normalize(u_home * vec3((screen-u_gate.xy)/u_gate.z,-1.));
+  vec3 w = ray*ray;
+  w *= w;
+  w /= w.x+w.y+w.z;
+  vec3 dust = dustLane(ray.xy,A)*w.z + dustLane(ray.zy,A)*w.x + dustLane(ray.xz,A)*w.y;
   vec3 atmosphere = u_planet;
-  // Long lenses soften the far nebula while the middle distance stays crisp.
-  vec3 dust = textureLod(u_cloud, tc, .5 + 1.32*u_lens*u_amt).rgb;
   vec3 col = mix(dust, dust.g * atmosphere, .62) * (1.10 + u_band.x*.33);
-  col += stars(p, 58., .14, 8., t, 0.)*.34 + stars(p, 24., .22, 3., t, 0.)*.57
-       + stars(p, 12., .48, 21., t, .24)*(.54+.32*u_band.y);
+  col += texture(u_stars,gl_FragCoord.xy/u_res).rgb;
+  // The original sun, moon and planet occupy fixed directions in the sky.
+  if (ray.z >= -.05) return col;
+  vec2 p = vec2(A*.5,.5) + ray.xy * (u_focal / -ray.z);
   vec2 sun = vec2(A * .81, .18);
   vec2 s = p - sun;
   float a = length(s);

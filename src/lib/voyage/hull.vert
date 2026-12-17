@@ -5,7 +5,7 @@ layout(location=2) in float part;
 uniform vec4 selection; // part ID, extra exposure, mechanical travel in view space
 uniform mat3 view;
 uniform vec3 projection;
-uniform vec4 frame;
+uniform mat3 frame;
 uniform float distanceToShip;
 out vec3 ship;
 out vec3 paint;
@@ -22,6 +22,6 @@ void main() {
   if (selected) p.xy += selection.zw;
   float w = distanceToShip - p.z;
   vec2 pos = projection.xy + p.xy * projection.z / w;
-  vec2 clip = ((pos - frame.xy) * 2. / frame.zw - 1.) * vec2(1., -1.);
-  gl_Position = vec4(clip * w, -2. * p.z, w);
+  vec2 clip = (frame * vec3(pos,1.)).xy;
+  gl_Position = vec4(clip * w, -.32 * p.z, w);
 }

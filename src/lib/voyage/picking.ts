@@ -40,7 +40,7 @@ export class HullPicker {
   }
 
   /** Film coordinates (700 units across), returning 0 for open space. */
-  pick({ view: m, gate }: Rig, u: number, v: number): number {
+  pick({ view: m, gate }: Rig, u: number, v: number, inFrontOf = -Infinity): number {
     const x = (u - gate[0])/gate[2], y = (v - gate[1])/gate[2]
     // Transpose the orthonormal view matrix. Work in the file's 1/64 m units.
     const d = DISTANCE * 64
@@ -50,7 +50,7 @@ export class HullPicker {
     const dz = m[6]*x + m[7]*y - m[8]
     const ix = 1/(dx || 1e-15), iy = 1/(dy || 1e-15), iz = 1/(dz || 1e-15)
     const p = this.points, b = this.bounds, { indices, parts } = this.mesh
-    let best = Infinity, part = 0
+    let best = d - inFrontOf * 64, part = 0
     for (let i = 0, k = 0; i < indices.length; i += BLOCK, k += 6) {
       const x0 = (b[k]-ox)*ix, x1 = (b[k+3]-ox)*ix
       const y0 = (b[k+1]-oy)*iy, y1 = (b[k+4]-oy)*iy
