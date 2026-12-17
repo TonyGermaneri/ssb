@@ -14,7 +14,7 @@ describe('built-in patches: MPE surfaces', () => {
   const surfaces = new Set(MPE_SURFACES.map((s) => s.id))
 
   it('every built-in patch binds PRESS and SLIDE (and nothing but the surfaces SSB has)', () => {
-    expect(FACTORY_PATCHES.length).toBe(127)
+    expect(FACTORY_PATCHES.length).toBe(128)
     for (const fp of FACTORY_PATCHES) {
       const mpe = fp.mpe ?? []
       expect(mpe.some((b) => b.surface === 'press'), `${fp.id} press`).toBe(true)

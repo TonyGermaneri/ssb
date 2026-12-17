@@ -1,108 +1,101 @@
 #version 300 es
 precision highp float;
+#include "light.glsl"
 
-in vec2 pos;                 // 700 units across the miniature, y down
-uniform sampler2D plate;
+in vec3 ship;
+in vec3 paint;
+flat in float lift;
+uniform mat3 view;
+uniform mat3 camera[8];
+uniform vec3 gate[8];
+uniform vec3 projection;
+uniform float distanceToShip;
+uniform float lens;
 uniform vec2 size;
-uniform vec3 tint[3];
-uniform vec2 lamp[9];        // beacon, running light and keel for each section
-uniform vec3 nozzle[3];      // x, y, aperture radius
-uniform vec4 bands[3];       // low, middle, high, attack
-uniform vec3 level;
-uniform vec3 beam;
-uniform float time;
-uniform float fx;
-out vec4 outColor;
+uniform sampler2D film0, film1, film2;
+uniform sampler2D map0, map1, map2;
+uniform sampler2D film3, film4, film5, film6, film7;
+uniform sampler2D map3, map4, map5, map6, map7;
+uniform float weights[8];
 
-float hash(vec2 v) {
-  vec3 p = fract(v.xyx * vec3(.1031, .1030, .0973));
-  p += dot(p, p.yzx + 33.33);
-  return fract((p.x + p.y) * p.z);
+// Project each fragment back into the Cycles exposures. Reject samples of
+// foreground machinery by depth, so a pipe never gets painted on the wall
+// it used to hide. Blend the remaining views in the ship's own coordinates.
+void exposure(sampler2D film, sampler2D surface, int i, float range, float bias,
+              inout vec3 color, inout vec3 normal, inout float total) {
+  if (weights[i] < .0001) return;
+  vec3 p = camera[i] * ship;
+  vec2 uv = (gate[i].xy + p.xy * gate[i].z / (distanceToShip - p.z)) / size;
+  vec4 albedo = texture(film, uv, bias);
+  vec3 record = textureLod(surface, uv, 0.).rgb * 2. - 1.;
+  float dz = abs(record.z * range - p.z);
+  float confidence = 1. - smoothstep(2.5, 10., dz);
+  float w = weights[i] * albedo.a * confidence;
+  vec3 n = vec3(record.xy, sqrt(max(.001, 1. - dot(record.xy,record.xy))));
+  color += w * albedo.rgb;
+  normal += w * (n * camera[i]);
+  total += w;
 }
 
-float noise(vec2 v) {
-  vec2 i = floor(v), s = fract(v);
-  s = s*s*(3.0 - 2.0*s);
-  return mix(mix(hash(i), hash(i + vec2(1,0)), s.x),
-             mix(hash(i + vec2(0,1)), hash(i + 1.0), s.x), s.y);
-}
-
-float falloff(vec2 delta, float radius) {
-  return 1.0 / (1.0 + dot(delta, delta) / (radius*radius));
-}
-
-// Anamorphic flare from an actual lamp, including the compact white filament.
-vec3 glint(vec2 delta, vec3 color, float power) {
-  vec2 d = abs(delta);
-  float core = falloff(d, .94);
-  float halo = falloff(d, 6.5) + .22 * falloff(d, 19.0);
-  float streak = falloff(d * vec2(.045, 1.0), .88);
-  return (vec3(2.7 * core) + color * (.64 * halo + .65 * streak)) * power;
-}
-
-// Turbulent gas advected aft. The shock cells tighten with distance and the
-// bright throat illuminates the metal on the other side of the aperture.
-vec3 jet(vec3 engine, float drive, float hit, float high) {
-  vec2 p = (engine.xy - pos) / engine.z;
-  float x = max(0.0, p.x);
-  float reach = 1.6 + 7.0 * drive + 2.3 * hit;
-  vec2 flow = vec2(x * 1.35 - time * 13.0, p.y * 6.0);
-  float gas = noise(flow) * .63 + noise(flow * 2.7 + 17.0) * .37;
-  float cell = sin(5.8*x + .45*x*x);
-  float width = .87 + (gas - .5) * .28 + x * .075 - .14 * cell;
-  float y = abs(p.y + (gas - .5) * x * .13);
-  float plume = (1.0 - smoothstep(0.0, reach, x)) * (1.0 - smoothstep(.05, width, y));
-  plume *= smoothstep(-.18, .03, p.x) * (.48 + gas * .84 + .14 * cell);
-  float hot = exp(-12.0 * abs(p.x)) * (1.0 - smoothstep(.3, .95, y));
-  float spill = falloff(p, 1.15);
-  vec3 ion = mix(vec3(.16, .46, 1.), tint[2], .35);
-  vec3 flame = mix(ion, vec3(.85, .98, 1.), smoothstep(.25, 1.0, plume + hot));
-  return (.18 + drive + .56 * hit) * (flame * (plume + hot) * (1.6 + high) + ion * spill * .54);
+// Local irradiance in camera space. Each light has its own position along the
+// optical axis, so a rail in front of a bright window can still be in shadow.
+float lightAt(vec3 delta, vec3 n, float radius, float gloss) {
+  float d2 = dot(delta,delta);
+  vec3 l = delta * inversesqrt(max(.001,d2));
+  float diffuse = max(0.,dot(n,l));
+  vec3 h = normalize(l+vec3(0.,0.,1.001));
+  float spec = pow(max(0.,dot(n,h)), gloss);
+  return (diffuse*.48 + spec*1.65 + .04) / (1. + d2 / (radius*radius));
 }
 
 void main() {
-  vec2 uv = pos / size;
-  vec4 sampleColor = texture(plate, uv);
-  float mask = sampleColor.a * step(0.0, min(min(uv.x, uv.y), min(1.0-uv.x, 1.0-uv.y)));
-  vec3 base = sampleColor.rgb;
-  float luma = dot(base, vec3(.2126, .7152, .0722));
-  // Screen differentials pick out rivets, window edges and the ribs of the
-  // freight pods. They catch a moving highlight without distorting the plate.
-  vec3 normal = normalize(vec3(-dFdx(luma), dFdy(luma), .15));
-  float rim = clamp((dFdy(mask) * -1.0 - dFdx(mask)) * 2.5, 0.0, 1.0);
-  vec3 surface = base * mix(vec3(1.11, 1.13, 1.2), vec3(.63, .75, .91), smoothstep(.30, .88, uv.y));
-  surface += vec3(.5, .74, .95) * rim;
-  vec3 emission = vec3(0);
+  vec3 point = view * ship;
+  float scale = projection.z / (distanceToShip - point.z);
+  vec2 pos = projection.xy + point.xy * scale;
+  float defocus = smoothstep(86.,264.,abs(point.z - 69.)) * smoothstep(.7,1.13,lens);
+  float bias = .9 * defocus - .24;
+  vec3 color = vec3(0), normal = vec3(0);
+  float total = 0.;
+  exposure(film0, map0, 0, 288., bias, color, normal, total);
+  exposure(film1, map1, 1, 384., bias, color, normal, total);
+  exposure(film2, map2, 2, 384., bias, color, normal, total);
+  exposure(film3, map3, 3, 384., bias, color, normal, total);
+  exposure(film4, map4, 4, 384., bias, color, normal, total);
+  exposure(film5, map5, 5, 384., bias, color, normal, total);
+  exposure(film6, map6, 6, 384., bias, color, normal, total);
+  exposure(film7, map7, 7, 384., bias, color, normal, total);
+
+  // A newly exposed recess can be hidden from every still camera.
+  vec3 face = cross(dFdx(point), dFdy(point));
+  face = normalize((face.z < 0. ? -face : face) + vec3(0.,0.,1.e-9));
+  vec3 n = normalize(view * normal + face * max(.001, .025 - total));
+  vec3 fill = paint * (.11 + .25 * max(0., dot(face, vec3(.53,-.8,.23))));
+  color = mix(fill, color / max(.0001,total), smoothstep(0.,.028,total));
+  float luma = dot(color,vec3(.2126,.7152,.0722));
+  vec3 sky = normalize(vec3(.78*sin(time*.25), -.92, .28+.35*cos(time*.32)));
+  float fresnel = pow(max(0., 1.-n.z), 3.);
+  vec3 reflected = reflect(normalize(vec3(point.xy,point.z-distanceToShip)),n);
+  float shine = pow(max(.0,dot(reflected,sky)),22.);
+  float rim = smoothstep(.4, .96, dot(n,normalize(vec3(.48,-.93,-.2))));
+  color += vec3(.37,.7,.96) * fx * (.16*rim + (.16 + .47*fresnel)*shine);
+  color = mix(color,vec3(.26,.36,.46),.13 * smoothstep(115.,265.,69.-point.z)*fx);
+
   for (int i = 0; i < 3; ++i) {
-    vec4 b = bands[i];
-    vec3 light = tint[i];
-    vec2 beacon = pos - lamp[3*i];
-    vec2 cabin = pos - lamp[3*i+1];
-    vec2 keel = pos - lamp[3*i+2];
-    float activity = .45 * level[i] + .55 * b.y;
-    float strobe = pow(max(0.0, sin(time * 3.3 + float(i)*2.1)), 16.0);
-    emission += glint(beacon, light, .24 + .38*strobe + 1.1*b.z + 1.25*b.w + beam[i]);
-    emission += glint(cabin, light, .17 + .95*activity + .55*b.w);
-    emission += glint(keel, light, .12 + b.x + .7*b.w);
-    float flood = falloff(cabin, 62.0) * (activity + b.w * .56) + falloff(keel, 37.0) * b.x;
-    vec3 halfDir = normalize(vec3(sin(time*.64 + float(i)*1.7), -.55, .91));
-    float shine = pow(max(0.0, dot(normal, halfDir)), 12.0);
-    // An expanding pool of reflected light follows a note's onset.
-    float ripple = (length(cabin) - (1.0-b.w)*110.0) / 15.0;
-    flood += b.w * exp(-ripple*ripple);
-    surface += light * fx * (flood * (.13 + .36*luma + shine*.7) + falloff(beacon, 45.0)*(.3*b.z + beam[i]*.38));
+    vec3 power = intensity(i);
+    vec3 pixel = vec3(pos,point.z);
+    vec3 toTop = (lamp[3*i]-pixel) * vec3(1.,1.,scale);
+    vec3 toCabin = (lamp[3*i+1]-pixel) * vec3(1.,1.,scale);
+    vec3 toKeel = (lamp[3*i+2]-pixel) * vec3(1.,1.,scale);
+    float flood = power.y*lightAt(toCabin+vec3(0,-8,26), n, 51., 32.);
+    flood += power.z*lightAt(toKeel+vec3(0,15,28), n, 46., 24.);
+    flood += power.x*lightAt(toTop+vec3(0,-4,19), n, 41., 28.);
+    float pulse = (length(toCabin) - (1.-bands[i].w)*120.) / 18.;
+    flood += bands[i].w*exp(-pulse*pulse)*(.13+.39*shine);
+    color += tint[i]*fx*flood*(.28+.61*luma);
   }
-  if (pos.x < 118.0) {
-    float drive = max(.62*level.z + .38*bands[2].x, max(bands[0].x, bands[1].x)*.68);
-    for (int i=0; i<3; i++) {
-      if (nozzle[i].z > 0.0) emission += (1.0 - smoothstep(55., 118., pos.x)) * jet(nozzle[i], drive, bands[2].w, bands[2].z);
-    }
-  }
-  // Roll the highlights off gently and keep radiance outside the silhouette
-  // representable on surfaces that enforce premultiplied alpha.
-  vec3 rgb = surface * mask + emission * fx;
-  rgb *= smoothstep(-150.0, -90.0, pos.x) * (1.0 - smoothstep(726.0, 750.0, pos.x));
-  rgb *= smoothstep(-25.0, 0.0, pos.y) * (1.0 - smoothstep(size.y, size.y + 25.0, pos.y));
-  rgb = min(rgb, .76) + .24 * (1. - exp(-max(rgb - .76, 0.) / .24));
-  outColor = vec4(rgb, max(mask, max(rgb.r, max(rgb.g, rgb.b))));
+  // Lift the local exposure before the highlight roll-off. Preserve the
+  // painted texture, specular detail and the colour of the VCO lighting.
+  color = color * (1. + lift) + .075 * lift;
+  color = min(color,.79) + .21*(1. - exp(-max(color-.79,0.)/.21));
+  outColor = vec4(color,1.);
 }

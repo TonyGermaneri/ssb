@@ -1,0 +1,995 @@
+{
+  "1950": {
+    "1.tone": {
+      "index": 1,
+      "name": "Heat shield"
+    },
+    "2.pitch": {
+      "index": 2,
+      "name": "Lower shell"
+    },
+    "3.fx": {
+      "index": 3,
+      "name": "Aft shield"
+    },
+    "1.texture": {
+      "index": 4,
+      "name": "Copper ribs"
+    },
+    "1.perform": {
+      "index": 5,
+      "name": "Bow rim"
+    },
+    "2.echo": {
+      "index": 6,
+      "name": "Gallery"
+    },
+    "3.perform": {
+      "index": 7,
+      "name": "Stern rim"
+    },
+    "1.echo": {
+      "index": 8,
+      "name": "Trim ring"
+    },
+    "1.fx": {
+      "index": 9,
+      "name": "Forward deck"
+    },
+    "2.texture": {
+      "index": 10,
+      "name": "Upper deck"
+    },
+    "3.tone": {
+      "index": 11,
+      "name": "Aft deck"
+    },
+    "1.garden": {
+      "index": 12,
+      "name": "Gold collar"
+    },
+    "2.fx": {
+      "index": 13,
+      "name": "Inner steps"
+    },
+    "1.grain": {
+      "index": 14,
+      "name": "Light ring"
+    },
+    "1.pitch": {
+      "index": 15,
+      "name": "Dome support"
+    },
+    "2.perform": {
+      "index": 16,
+      "name": "Jade dome"
+    },
+    "2.tone": {
+      "index": 17,
+      "name": "Atomic core"
+    },
+    "3.grain": {
+      "index": 18,
+      "name": "Upper nacelle"
+    },
+    "3.echo": {
+      "index": 19,
+      "name": "Upper drive"
+    },
+    "3.pitch": {
+      "index": 20,
+      "name": "Lower nacelle"
+    },
+    "3.texture": {
+      "index": 21,
+      "name": "Lower drive"
+    },
+    "1.lfo": {
+      "index": 22,
+      "name": "Bow aerial"
+    },
+    "2.lfo": {
+      "index": 23,
+      "name": "Transmitter"
+    },
+    "3.lfo": {
+      "index": 24,
+      "name": "Aft aerial"
+    },
+    "2.garden": {
+      "index": 25,
+      "name": "Atomic lens"
+    },
+    "3.garden": {
+      "index": 26,
+      "name": "Aft lens"
+    },
+    "2.grain": {
+      "index": 27,
+      "name": "Inner lens"
+    }
+  },
+  "1960": {
+    "3.fx": {
+      "index": 1,
+      "name": "Aft shell"
+    },
+    "3.garden": {
+      "index": 2,
+      "name": "Aft gallery"
+    },
+    "2.fx": {
+      "index": 3,
+      "name": "Enamel crown"
+    },
+    "1.fx": {
+      "index": 4,
+      "name": "Forward shell"
+    },
+    "1.pitch": {
+      "index": 5,
+      "name": "Nose"
+    },
+    "1.texture": {
+      "index": 6,
+      "name": "Rose stripe"
+    },
+    "1.grain": {
+      "index": 7,
+      "name": "Orange stripe"
+    },
+    "1.echo": {
+      "index": 8,
+      "name": "Yellow stripe"
+    },
+    "2.echo": {
+      "index": 9,
+      "name": "Cyan stripe"
+    },
+    "2.tone": {
+      "index": 10,
+      "name": "Lower stripe"
+    },
+    "2.pitch": {
+      "index": 11,
+      "name": "Keel stripe"
+    },
+    "3.tone": {
+      "index": 12,
+      "name": "Ventral fin"
+    },
+    "3.grain": {
+      "index": 13,
+      "name": "Lower drive"
+    },
+    "3.lfo": {
+      "index": 14,
+      "name": "Dorsal fin"
+    },
+    "3.pitch": {
+      "index": 15,
+      "name": "Upper drive"
+    },
+    "2.texture": {
+      "index": 16,
+      "name": "Iris surround"
+    },
+    "2.grain": {
+      "index": 17,
+      "name": "Iris mount"
+    },
+    "2.perform": {
+      "index": 18,
+      "name": "Prismatic iris"
+    },
+    "3.echo": {
+      "index": 19,
+      "name": "Upper rosette"
+    },
+    "3.texture": {
+      "index": 20,
+      "name": "Lower rosette"
+    },
+    "1.perform": {
+      "index": 21,
+      "name": "Forward rosette"
+    },
+    "3.perform": {
+      "index": 22,
+      "name": "Aft portholes"
+    },
+    "1.garden": {
+      "index": 23,
+      "name": "Forward portholes"
+    },
+    "2.garden": {
+      "index": 24,
+      "name": "Solarium"
+    },
+    "1.lfo": {
+      "index": 25,
+      "name": "Bow antenna"
+    },
+    "2.lfo": {
+      "index": 26,
+      "name": "Dorsal antenna"
+    },
+    "1.tone": {
+      "index": 27,
+      "name": "Gold piping"
+    }
+  },
+  "1970": {
+    "2.fx": {
+      "index": 1,
+      "name": "Ore frame"
+    },
+    "2.pitch": {
+      "index": 2,
+      "name": "Ore car 01"
+    },
+    "2.garden": {
+      "index": 3,
+      "name": "Transfer rails"
+    },
+    "2.texture": {
+      "index": 4,
+      "name": "Hopper gates"
+    },
+    "2.perform": {
+      "index": 5,
+      "name": "Ore car 02"
+    },
+    "2.grain": {
+      "index": 6,
+      "name": "Ore car 03"
+    },
+    "2.tone": {
+      "index": 7,
+      "name": "Ore car 04"
+    },
+    "3.pitch": {
+      "index": 8,
+      "name": "Lower drive"
+    },
+    "3.perform": {
+      "index": 9,
+      "name": "Main drive"
+    },
+    "3.grain": {
+      "index": 10,
+      "name": "Upper drive"
+    },
+    "3.fx": {
+      "index": 11,
+      "name": "Fission plant"
+    },
+    "3.texture": {
+      "index": 12,
+      "name": "Steam pipes"
+    },
+    "3.garden": {
+      "index": 13,
+      "name": "Pump room"
+    },
+    "3.tone": {
+      "index": 14,
+      "name": "Lower cabin"
+    },
+    "3.echo": {
+      "index": 15,
+      "name": "Upper cabin"
+    },
+    "3.lfo": {
+      "index": 16,
+      "name": "Reactor mast"
+    },
+    "2.echo": {
+      "index": 17,
+      "name": "Aft crane"
+    },
+    "2.lfo": {
+      "index": 18,
+      "name": "Forward crane"
+    },
+    "1.fx": {
+      "index": 19,
+      "name": "Habitation hull"
+    },
+    "1.pitch": {
+      "index": 20,
+      "name": "Nose"
+    },
+    "1.perform": {
+      "index": 21,
+      "name": "Bridge"
+    },
+    "1.grain": {
+      "index": 22,
+      "name": "Service bay"
+    },
+    "1.texture": {
+      "index": 23,
+      "name": "Fins"
+    },
+    "1.tone": {
+      "index": 24,
+      "name": "Keel vents"
+    },
+    "1.garden": {
+      "index": 25,
+      "name": "Hatch"
+    },
+    "1.lfo": {
+      "index": 26,
+      "name": "Mast"
+    },
+    "1.echo": {
+      "index": 27,
+      "name": "Dish"
+    }
+  },
+  "1980": {
+    "3.fx": {
+      "index": 1,
+      "name": "Reactor casing"
+    },
+    "3.pitch": {
+      "index": 2,
+      "name": "Lower drives"
+    },
+    "3.grain": {
+      "index": 3,
+      "name": "Upper drives"
+    },
+    "3.texture": {
+      "index": 4,
+      "name": "Coolant pipes"
+    },
+    "3.perform": {
+      "index": 5,
+      "name": "Reactor access"
+    },
+    "3.garden": {
+      "index": 6,
+      "name": "Thrust frame"
+    },
+    "3.echo": {
+      "index": 7,
+      "name": "Observation decks"
+    },
+    "3.lfo": {
+      "index": 8,
+      "name": "Coolant tower"
+    },
+    "3.tone": {
+      "index": 9,
+      "name": "Radiators"
+    },
+    "2.pitch": {
+      "index": 10,
+      "name": "Cargo 01",
+      "travel": 3.5
+    },
+    "2.texture": {
+      "index": 11,
+      "name": "Fuel lines"
+    },
+    "2.tone": {
+      "index": 12,
+      "name": "Cryo tanks"
+    },
+    "2.perform": {
+      "index": 13,
+      "name": "Cargo 02",
+      "travel": 3.5
+    },
+    "2.grain": {
+      "index": 14,
+      "name": "Cargo 03",
+      "travel": 3.5
+    },
+    "2.fx": {
+      "index": 15,
+      "name": "Outer locks"
+    },
+    "2.garden": {
+      "index": 16,
+      "name": "Inner locks"
+    },
+    "2.lfo": {
+      "index": 17,
+      "name": "Antenna array"
+    },
+    "1.fx": {
+      "index": 18,
+      "name": "Tug hull"
+    },
+    "1.perform": {
+      "index": 19,
+      "name": "Registry plate"
+    },
+    "1.pitch": {
+      "index": 20,
+      "name": "Nose cone"
+    },
+    "1.texture": {
+      "index": 21,
+      "name": "Intake vanes"
+    },
+    "1.tone": {
+      "index": 22,
+      "name": "Bow skids"
+    },
+    "1.grain": {
+      "index": 23,
+      "name": "Bridge canopy"
+    },
+    "1.garden": {
+      "index": 24,
+      "name": "Bridge windows"
+    },
+    "2.echo": {
+      "index": 25,
+      "name": "Cargo gantry"
+    },
+    "1.lfo": {
+      "index": 26,
+      "name": "Radio mast"
+    },
+    "1.echo": {
+      "index": 27,
+      "name": "Bow conduits"
+    }
+  },
+  "1990": {
+    "2.tone": {
+      "index": 1,
+      "name": "Lower delta"
+    },
+    "3.fx": {
+      "index": 2,
+      "name": "Thrust casing"
+    },
+    "2.lfo": {
+      "index": 3,
+      "name": "Upper delta"
+    },
+    "1.tone": {
+      "index": 4,
+      "name": "Forward keel"
+    },
+    "1.pitch": {
+      "index": 5,
+      "name": "Nose"
+    },
+    "3.pitch": {
+      "index": 6,
+      "name": "Lower drive"
+    },
+    "3.lfo": {
+      "index": 7,
+      "name": "Upper fins"
+    },
+    "3.tone": {
+      "index": 8,
+      "name": "Lower fins"
+    },
+    "3.grain": {
+      "index": 9,
+      "name": "Upper drive"
+    },
+    "2.texture": {
+      "index": 10,
+      "name": "Induction jacket"
+    },
+    "2.fx": {
+      "index": 11,
+      "name": "Intake lip"
+    },
+    "2.grain": {
+      "index": 12,
+      "name": "Chrome intake"
+    },
+    "2.garden": {
+      "index": 13,
+      "name": "Intake lights"
+    },
+    "2.perform": {
+      "index": 14,
+      "name": "Violet intake"
+    },
+    "3.perform": {
+      "index": 15,
+      "name": "Intake throat"
+    },
+    "3.texture": {
+      "index": 16,
+      "name": "Vanes"
+    },
+    "3.echo": {
+      "index": 17,
+      "name": "Induction drive"
+    },
+    "2.pitch": {
+      "index": 18,
+      "name": "Canopy sill"
+    },
+    "1.grain": {
+      "index": 19,
+      "name": "Canopy"
+    },
+    "1.fx": {
+      "index": 20,
+      "name": "Conning blister"
+    },
+    "1.perform": {
+      "index": 21,
+      "name": "Bridge"
+    },
+    "1.echo": {
+      "index": 22,
+      "name": "Bridge fairing"
+    },
+    "1.garden": {
+      "index": 23,
+      "name": "Bridge glass"
+    },
+    "1.lfo": {
+      "index": 24,
+      "name": "Bow beacon"
+    },
+    "1.texture": {
+      "index": 25,
+      "name": "Promenade"
+    },
+    "3.garden": {
+      "index": 26,
+      "name": "Aft vents"
+    },
+    "2.echo": {
+      "index": 27,
+      "name": "Coolant rails"
+    }
+  },
+  "2000": {
+    "3.pitch": {
+      "index": 1,
+      "name": "Lower drive"
+    },
+    "3.perform": {
+      "index": 2,
+      "name": "Main drive"
+    },
+    "3.grain": {
+      "index": 3,
+      "name": "Upper drive"
+    },
+    "3.fx": {
+      "index": 4,
+      "name": "Copper collar"
+    },
+    "3.texture": {
+      "index": 5,
+      "name": "Aft shell"
+    },
+    "2.tone": {
+      "index": 6,
+      "name": "Aft lamps"
+    },
+    "2.fx": {
+      "index": 7,
+      "name": "Pressure jacket"
+    },
+    "1.fx": {
+      "index": 8,
+      "name": "Forward jacket"
+    },
+    "1.tone": {
+      "index": 9,
+      "name": "Forward lamps"
+    },
+    "1.texture": {
+      "index": 10,
+      "name": "Bow collar"
+    },
+    "1.pitch": {
+      "index": 11,
+      "name": "Nose cap"
+    },
+    "3.tone": {
+      "index": 12,
+      "name": "Lower fin"
+    },
+    "3.lfo": {
+      "index": 13,
+      "name": "Upper fin"
+    },
+    "3.echo": {
+      "index": 14,
+      "name": "Aft dome"
+    },
+    "2.garden": {
+      "index": 15,
+      "name": "Main dome"
+    },
+    "1.garden": {
+      "index": 16,
+      "name": "Bow dome"
+    },
+    "3.garden": {
+      "index": 17,
+      "name": "Aft blister"
+    },
+    "2.texture": {
+      "index": 18,
+      "name": "Aft glass"
+    },
+    "2.echo": {
+      "index": 19,
+      "name": "Aft portholes"
+    },
+    "1.perform": {
+      "index": 20,
+      "name": "Forward blister"
+    },
+    "1.grain": {
+      "index": 21,
+      "name": "Forward glass"
+    },
+    "1.echo": {
+      "index": 22,
+      "name": "Forward portholes"
+    },
+    "2.grain": {
+      "index": 23,
+      "name": "Outer lens"
+    },
+    "2.perform": {
+      "index": 24,
+      "name": "Jade lens"
+    },
+    "2.lfo": {
+      "index": 25,
+      "name": "Lens lights"
+    },
+    "2.pitch": {
+      "index": 26,
+      "name": "Aft vents"
+    },
+    "1.lfo": {
+      "index": 27,
+      "name": "Bow vents"
+    }
+  },
+  "2010": {
+    "3.fx": {
+      "index": 1,
+      "name": "Engine room"
+    },
+    "2.tone": {
+      "index": 2,
+      "name": "Keel"
+    },
+    "1.fx": {
+      "index": 3,
+      "name": "Forecastle"
+    },
+    "1.lfo": {
+      "index": 4,
+      "name": "Bow mast"
+    },
+    "1.pitch": {
+      "index": 5,
+      "name": "Prow"
+    },
+    "3.pitch": {
+      "index": 6,
+      "name": "Lower drive"
+    },
+    "3.grain": {
+      "index": 7,
+      "name": "Upper drive"
+    },
+    "2.fx": {
+      "index": 8,
+      "name": "Promenade"
+    },
+    "2.texture": {
+      "index": 9,
+      "name": "Swept fairing"
+    },
+    "3.texture": {
+      "index": 10,
+      "name": "Red fairing"
+    },
+    "2.garden": {
+      "index": 11,
+      "name": "Aft portholes"
+    },
+    "1.garden": {
+      "index": 12,
+      "name": "Forward portholes"
+    },
+    "2.echo": {
+      "index": 13,
+      "name": "Waterline lamps"
+    },
+    "2.perform": {
+      "index": 14,
+      "name": "Main deck"
+    },
+    "2.grain": {
+      "index": 15,
+      "name": "Upper deck"
+    },
+    "2.pitch": {
+      "index": 16,
+      "name": "Sun deck"
+    },
+    "2.lfo": {
+      "index": 17,
+      "name": "Mast deck"
+    },
+    "3.echo": {
+      "index": 18,
+      "name": "Aft lounge"
+    },
+    "1.grain": {
+      "index": 19,
+      "name": "Forward lounge"
+    },
+    "3.perform": {
+      "index": 20,
+      "name": "Pump room"
+    },
+    "1.texture": {
+      "index": 21,
+      "name": "Service hatch"
+    },
+    "3.garden": {
+      "index": 22,
+      "name": "Aft mast"
+    },
+    "3.lfo": {
+      "index": 23,
+      "name": "Funnels"
+    },
+    "3.tone": {
+      "index": 24,
+      "name": "Keel pipes"
+    },
+    "1.tone": {
+      "index": 25,
+      "name": "Keel rail"
+    },
+    "1.echo": {
+      "index": 26,
+      "name": "Red rail"
+    },
+    "1.perform": {
+      "index": 27,
+      "name": "Bridge rail"
+    }
+  },
+  "2020": {
+    "2.tone": {
+      "index": 1,
+      "name": "Carbon keel"
+    },
+    "3.pitch": {
+      "index": 2,
+      "name": "Lower drive"
+    },
+    "3.perform": {
+      "index": 3,
+      "name": "Main drive"
+    },
+    "3.grain": {
+      "index": 4,
+      "name": "Upper drive"
+    },
+    "3.fx": {
+      "index": 5,
+      "name": "Aft frame"
+    },
+    "2.fx": {
+      "index": 6,
+      "name": "Central frame"
+    },
+    "1.fx": {
+      "index": 7,
+      "name": "Forward frame"
+    },
+    "1.pitch": {
+      "index": 8,
+      "name": "Nose"
+    },
+    "2.grain": {
+      "index": 9,
+      "name": "Rear canopy"
+    },
+    "2.perform": {
+      "index": 10,
+      "name": "Skylight"
+    },
+    "1.grain": {
+      "index": 11,
+      "name": "Windscreen"
+    },
+    "2.lfo": {
+      "index": 12,
+      "name": "Canopy ribs"
+    },
+    "2.texture": {
+      "index": 13,
+      "name": "Nacelle shell"
+    },
+    "2.pitch": {
+      "index": 14,
+      "name": "Nacelle trim"
+    },
+    "2.garden": {
+      "index": 15,
+      "name": "Nacelle glass"
+    },
+    "3.echo": {
+      "index": 16,
+      "name": "Induction strip"
+    },
+    "3.texture": {
+      "index": 17,
+      "name": "Louver bank"
+    },
+    "2.echo": {
+      "index": 18,
+      "name": "Ventral fins"
+    },
+    "3.lfo": {
+      "index": 19,
+      "name": "Dorsal fins"
+    },
+    "1.texture": {
+      "index": 20,
+      "name": "Forward nacelle"
+    },
+    "1.lfo": {
+      "index": 21,
+      "name": "Nose fairing"
+    },
+    "1.perform": {
+      "index": 22,
+      "name": "Forward shell"
+    },
+    "1.garden": {
+      "index": 23,
+      "name": "Forward lens"
+    },
+    "1.echo": {
+      "index": 24,
+      "name": "Pilot lamps"
+    },
+    "3.tone": {
+      "index": 25,
+      "name": "Canopy spine"
+    },
+    "3.garden": {
+      "index": 26,
+      "name": "Vent bank"
+    },
+    "1.tone": {
+      "index": 27,
+      "name": "Cooling pipes"
+    }
+  },
+  "2030": {
+    "3.fx": {
+      "index": 1,
+      "name": "Aft skirt"
+    },
+    "2.fx": {
+      "index": 2,
+      "name": "Payload hull"
+    },
+    "2.perform": {
+      "index": 3,
+      "name": "Registry"
+    },
+    "1.fx": {
+      "index": 4,
+      "name": "Crew section"
+    },
+    "1.grain": {
+      "index": 5,
+      "name": "Nose shield"
+    },
+    "1.pitch": {
+      "index": 6,
+      "name": "Nose cap"
+    },
+    "2.grain": {
+      "index": 7,
+      "name": "Aft hoops"
+    },
+    "2.garden": {
+      "index": 8,
+      "name": "Work lights"
+    },
+    "2.echo": {
+      "index": 9,
+      "name": "Fore hoops"
+    },
+    "3.tone": {
+      "index": 10,
+      "name": "Aft tiles"
+    },
+    "2.pitch": {
+      "index": 11,
+      "name": "Lower tiles"
+    },
+    "2.tone": {
+      "index": 12,
+      "name": "Centre tiles"
+    },
+    "2.texture": {
+      "index": 13,
+      "name": "Forward tiles"
+    },
+    "1.tone": {
+      "index": 14,
+      "name": "Bow tiles"
+    },
+    "1.texture": {
+      "index": 15,
+      "name": "Nose tiles"
+    },
+    "1.perform": {
+      "index": 16,
+      "name": "Crew windows"
+    },
+    "1.echo": {
+      "index": 17,
+      "name": "Pilot windows"
+    },
+    "2.lfo": {
+      "index": 18,
+      "name": "Longitudinal rails"
+    },
+    "3.garden": {
+      "index": 19,
+      "name": "Ventral fin"
+    },
+    "3.lfo": {
+      "index": 20,
+      "name": "Dorsal fin"
+    },
+    "1.garden": {
+      "index": 21,
+      "name": "Lower canard"
+    },
+    "1.lfo": {
+      "index": 22,
+      "name": "Upper canard"
+    },
+    "3.pitch": {
+      "index": 23,
+      "name": "Lower engines"
+    },
+    "3.perform": {
+      "index": 24,
+      "name": "Main engines"
+    },
+    "3.grain": {
+      "index": 25,
+      "name": "Upper engines"
+    },
+    "3.echo": {
+      "index": 26,
+      "name": "Service bay"
+    },
+    "3.texture": {
+      "index": 27,
+      "name": "Feed pipes"
+    }
+  }
+}

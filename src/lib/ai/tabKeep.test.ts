@@ -42,6 +42,13 @@ async function settle(h: TabSoundFiles) {
 describe('a browser tab keeping the models its user had', () => {
   beforeEach(() => store.clear())
 
+  it('does not start a model download from the bundled Voyage recordings', async () => {
+    const { files, deps, said } = setup()
+    await keepTabModels([sa3.id], deps([['factory', 'voyage', 'generated', sa3.tag]]))
+    expect((await files.check([sa3]))[0].downloaded).toBe(false)
+    expect(said).toEqual([])
+  })
+
   it('remembers a model once downloaded, and forgets it when its files are deleted on purpose', async () => {
     const { files } = setup()
     await files.download(musicgen)

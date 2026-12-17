@@ -1,6 +1,7 @@
 // Foreground dust volume, integrated from the focal plane towards the lens.
 // The landmarks and hull bounds are in the same frame as the lamp shader.
 uniform vec4 u_pose;       // centre in screen heights, scale of a plate unit, bank
+uniform mat3 u_deck;       // projection of the playable side through the current turn
 uniform vec4 u_bounds[3];  // section centres and half extents relative to centre
 uniform vec3 u_light[3];
 uniform vec3 u_power;
@@ -10,6 +11,7 @@ uniform float u_lens;
 vec3 nebula(vec2 screen) {
   float cs = cos(u_pose.w), sn = sin(u_pose.w);
   vec2 local = mat2(cs, -sn, sn, cs) * (screen - u_pose.xy) / u_pose.z;
+  local = (inverse(u_deck) * vec3(local, 1.)).xy;
   float edge = 1.e4;
   vec3 bounce = vec3(0);
   vec2 pressure = vec2(0);
@@ -29,7 +31,7 @@ vec3 nebula(vec2 screen) {
   float wake = sin(local.x*.038 + u_time*4.3 + side*.016) * aft * (.52 + u_power.z);
   // The bow splits the flow, the jets entrain it into vortices downwind.
   vec2 flow = vec2(14.*split + aft*31., (1.-2.*smoothstep(-28.,28.,side))*split*32. + wake*30.);
-  flow = mat2(cs, sn, -sn, cs) * (flow + pressure);
+  flow = mat2(cs, sn, -sn, cs) * mat2(u_deck) * (flow + pressure);
   vec2 view = (screen - vec2(.5*u_res.x/u_res.y, .5)) / u_lens;
   vec3 sum = vec3(0);
   float transmission = 1.;

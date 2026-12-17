@@ -1,67 +1,28 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
-import CockpitView from './cockpit/CockpitView.vue'
-import { eraOf } from '../lib/voyage/eras'
-import { cockpitOf } from '../lib/voyage/cockpit/eras'
 import { useAi } from '../lib/ai/store'
 import { useBoard } from '../stores/board'
-import { useGarden } from '../stores/garden'
 import { fmtBytes, TAB_SOUND_MODEL } from '../lib/ai/soundModels'
 import { errorMessage } from '../lib/ai/types'
-import { activeVoices, getCtx, hasAudio, resume } from '../audio/engine'
-import { padControl } from '../lib/play/padControl'
+import { activeVoices, getCtx, resume } from '../audio/engine'
 
 /**
  * The web version's first start: a hyperspace splash.
  *   WARP    the stars racing at you, streaking (the canvas here)
- *   REVEAL  pulling back out of the windscreen: we're in the 1980s cockpit (VOYAGE's CockpitView, 1980)
+ *   REVEAL  pulling back to show the Night Shift freighter against the nebula
  *   HUD     "PREPARING FOR THE JUMP TO HYPERSPACE", a meter counting down Stable Audio 3 Small Music's download (it
  *           downloads and loads by itself), and ENGAGE HYPERSPACE -- the click the browser needs before it plays sound
- *   JUMP    once both: back into the windscreen at full warp while a new patch is made -- three VCOs from three
- *           prompts, each growing -- then HOLD on and middle C, and the splash gives way to SSB playing it
+ *   JUMP    play Voyage on middle C as soon as the board is ready. The model can finish loading while it plays.
  * SKIP leaves at once (stopping the download). App.vue shows it once (ssb:intro-done), or with ?intro in the URL.
  */
 const emit = defineEmits<{ done: []; reveal: [] }>()
 const ai = useAi()
 const board = useBoard()
-const garden = useGarden()
 const MODEL = TAB_SOUND_MODEL
-/** the intro patch: three VCOs in C that sit together, each growing from here */
-const PROMPTS = [
-  'slowly evolving warm analog synth pad, C major, lush, cinematic, wide stereo',
-  'deep pulsing sub bass drone in C, soft and dark, slow tempo',
-  'shimmering crystalline bells and soft arpeggio in C major, airy, spacious, long decay',
-]
-
 const timers: ReturnType<typeof setTimeout>[] = []
-/** their gardens' words (no word model on a first visit to list them): each VCO grows within its part, in C */
-const RINGS: Partial<Record<string, string[]>>[] = [
-  {
-    adjective: ['warm', 'lush', 'slowly evolving', 'dreamy', 'golden', 'velvet'],
-    noun: ['analog synth pad', 'string pad', 'choir pad', 'glass pad', 'tape strings'],
-    verb: ['swelling', 'breathing', 'blooming', 'drifting'],
-    texture: ['in C major', 'wide stereo', 'soft chorus', 'reverb wash'],
-  },
-  {
-    adjective: ['deep', 'dark', 'pulsing', 'soft', 'warm'],
-    noun: ['sub bass drone', 'analog bass', 'low cello', 'synth bass'],
-    verb: ['pulsing', 'throbbing', 'rumbling', 'humming'],
-    texture: ['in C', 'slow tempo', 'tape saturation', 'sub bass'],
-  },
-  {
-    adjective: ['shimmering', 'crystalline', 'airy', 'bright', 'glassy'],
-    noun: ['bells', 'arpeggio', 'music box', 'celesta', 'glass marimba'],
-    verb: ['chiming', 'sparkling', 'twinkling', 'cascading'],
-    texture: ['in C major', 'long decay', 'spacious', 'reverb wash'],
-  },
-]
-
 type Phase = 'warp' | 'reveal' | 'hud' | 'jump' | 'out'
 const phase = ref<Phase>('warp')
 const reduced = typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches
-const era = eraOf('1980')
-const design = cockpitOf('1980')
-const vcos = [null, null, null]
 
 // ── the warp: stars in 3D racing at the eye, each drawn as the streak it made since the last frame ──
 const canvas = ref<HTMLCanvasElement>()
@@ -87,8 +48,7 @@ function frame(now: number) {
   last = now
   const c = canvas.value
   if (!c) return
-  // (hidden behind the cockpit while the HUD shows: not drawn, and its buffer let go -- GPU memory the HUD's layers
-  // need: over Chrome's budget, some just aren't drawn)
+  // Release the warp buffer while the ship fills the screen.
   if (phase.value === 'hud') {
     if (c.width > 1) c.width = c.height = 1
     return
@@ -137,7 +97,7 @@ function frame(now: number) {
     g.stroke()
   }
   // the jump's white-out
-  if (phase.value === 'jump') flash = Math.min(1, flash + dt * (launch.step >= 3 ? 1.4 : 0.05))
+  if (phase.value === 'jump') flash = Math.min(1, flash + dt * 1.4)
   if (flash > 0) {
     const r = g.createRadialGradient(cx, cy, 0, cx, cy, Math.max(w, h) * 0.7)
     r.addColorStop(0, `rgba(255,255,255,${flash})`)
@@ -225,47 +185,26 @@ watch(
 )
 let autoTries = 0
 
-// ── ENGAGE: the click that lets the page play sound; the jump goes as soon as the core is charged too ──
+// ── ENGAGE: the click that lets the page play sound; the starter clips are bundled ──
 const engaged = ref(false)
 function engage() {
   engaged.value = true
   void getCtx().resume()
   resume()
 }
-const launch = reactive({ step: 0, note: '' })
+const launchNote = ref('')
 let launched = false
 watch(
-  () => engaged.value && loaded.value,
+  () => engaged.value && board.loaded && phase.value !== 'out',
   (go) => go && !launched && void jump(),
 )
 async function jump() {
   launched = true
   phase.value = 'jump'
   try {
-    const p = board.newPatch(undefined, 'Hyperspace')
-    for (let i = 0; i < 3; i++) {
-      launch.note = `PLOTTING COURSE · VCO ${i + 1} OF 3`
-      await ai.promptSlotWave(i, PROMPTS[i]!, undefined, { model: MODEL })
-      launch.step = i + 1
-    }
-    if (board.selectedPatch?.id === p?.id)
-      for (let i = 0; i < 3; i++) {
-        const g = garden.gardenOf(i)
-        if (g) {
-          g.subject = PROMPTS[i]!
-          for (const r of g.rings) {
-            const words = RINGS[i]![r.kind]
-            if (words) r.words = [...words]
-          }
-        }
-        garden.startNew(i, MODEL)
-      }
-    launch.note = 'JUMP'
-    // (the clips' audio reaches the engine a moment after they land: middle C waits for it, and is pressed again if
-    // no voice took it)
-    const ready = () => (board.selectedPatch?.slots ?? []).every((x) => !x || hasAudio(board.byId(x.layer.soundId)?.audioId ?? ''))
-    for (let k = 0; k < 40 && !ready(); k++) await new Promise((r) => setTimeout(r, 100))
-    placePads()
+    launchNote.value = 'JUMP'
+    const p = await board.ensureVoyage()
+    board.selectPatch(p.id)
     board.master.hold = true
     for (let k = 0; k < 4; k++) {
       board.noteOn(60, 0.8)
@@ -274,31 +213,11 @@ async function jump() {
       if (activeVoices.value.length) break
     }
   } catch (e) {
-    launch.note = `COURSE ABORTED · ${errorMessage(e)}`
+    launchNote.value = `COURSE ABORTED · ${errorMessage(e)}`
     await new Promise((r) => setTimeout(r, 2500))
   }
   finish()
 }
-/**
- * Where each intro VCO's PLAY pads start, fresh each time (points 0..1 from the bottom left): PERFORM top left, GRAIN
- * bottom right, LFO anywhere from 25 % to 60 % both ways, TEXTURE along the bottom 30–50 % across, ECHO 10–30 % both
- * ways (and heard: an echo with no MIX gets some, as a touched pad does).
- */
-const between = (lo: number, hi: number) => lo + Math.random() * (hi - lo)
-function placePads() {
-  for (let i = 0; i < 3; i++) {
-    const layer = board.selectedPatch?.slots[i]?.layer
-    if (!layer) continue
-    const pads = padControl({ sound: () => board.layerSound(layer)!, bpm: () => board.bpm })
-    pads.write('perform', { x: between(0, 0.08), y: between(0.86, 0.94) })
-    pads.write('grain', { x: between(0.92, 1), y: between(0, 0.08) })
-    pads.write('lfo', { x: between(0.25, 0.6), y: between(0.25, 0.6) })
-    pads.write('texture', { x: between(0.3, 0.5), y: between(0, 0.04) })
-    pads.write('echo', { x: between(0.1, 0.3), y: between(0.1, 0.3) })
-    if (!(layer.settings.delayMix > 0)) layer.settings.delayMix = 0.25
-  }
-}
-
 function finish() {
   try {
     localStorage.setItem('ssb:intro-done', '1')
@@ -340,8 +259,8 @@ const showHud = computed(() => phase.value === 'hud' || phase.value === 'jump')
 <template>
   <div class="intro" :class="[`p-${phase}`, { reduced }]" role="dialog" aria-label="SSB: preparing for the jump to hyperspace">
     <canvas ref="canvas" class="warp" />
-    <div v-if="phase !== 'warp'" class="cockpit-layer" aria-hidden="true">
-      <CockpitView :era="era" :design="design" :vcos="vcos" :open="() => false" :payload-for="() => null" :density="0.3" :amount="0.5" :bpm="120" />
+    <div v-if="phase !== 'warp'" class="approach" aria-hidden="true">
+      <img src="../assets/voyage/1980.webp" alt="" />
     </div>
 
     <div v-if="showHud" class="hud">
@@ -368,8 +287,8 @@ const showHud = computed(() => phase.value === 'hud' || phase.value === 'jump')
         <button v-if="phase === 'hud' && !engaged" class="engage" @click="engage">
           <span>ENGAGE HYPERSPACE</span>
         </button>
-        <p v-else-if="phase === 'hud'" class="standby">ENGAGED · JUMP ON CORE CHARGE</p>
-        <p v-else class="standby jump">{{ launch.note }}</p>
+        <p v-else-if="phase === 'hud'" class="standby">ENGAGED · LOADING VOYAGE</p>
+        <p v-else class="standby jump">{{ launchNote }}</p>
       </div>
 
       <div class="meter">
@@ -414,27 +333,35 @@ const showHud = computed(() => phase.value === 'hud' || phase.value === 'jump')
   height: 100%;
   z-index: 1;
 }
-/* the jump: the stars come back over the cockpit */
+/* the jump: the stars come back over the ship */
 .p-jump .warp,
 .p-out .warp {
   z-index: 3;
 }
-.cockpit-layer {
+.approach {
   position: absolute;
   inset: 0;
   z-index: 2;
   pointer-events: none;
-  /* the windscreen's vanishing point (1980's: 800, 236 of 1600 × 900) */
+  background: #03060a url('../assets/voyage/cloud.webp') center / cover;
   transform-origin: 50% 26%;
   animation: pullback 2.6s cubic-bezier(0.16, 0.8, 0.24, 1) both;
 }
-/* pulled back: no animation left on it (a finished one held by fill-mode keeps it an animating layer, which upsets
-   the drawing of everything over it) */
-.p-hud .cockpit-layer {
+.approach img {
+  position: absolute;
+  top: 23%;
+  left: 50%;
+  width: 54%;
+  height: 29%;
+  transform: translate(-50%, -50%);
+  object-fit: contain;
+  filter: drop-shadow(0 8px 24px #01070eaa);
+}
+.p-hud .approach {
   animation: none;
 }
-.p-jump .cockpit-layer,
-.p-out .cockpit-layer {
+.p-jump .approach,
+.p-out .approach {
   animation: punch 3.2s cubic-bezier(0.7, 0, 0.84, 0) both;
 }
 @keyframes pullback {
@@ -470,10 +397,6 @@ const showHud = computed(() => phase.value === 'hud' || phase.value === 'jump')
   pointer-events: none;
   text-shadow: 0 0 6px var(--hud);
 }
-/* The HUD paints on the base layer, which is always drawn. Only what animates gets a layer of its own (the roll,
-   the button's pulse, the blinkers), and nothing on one changes its content: a layer redrawn as it changes (a caption
-   typing out, a meter counting) could be left undrawn while the cockpit's WebGL has the GPU. */
-/* the cockpit dimmed behind the caption, button and meter, so they read */
 .dim {
   position: absolute;
   inset: 0;

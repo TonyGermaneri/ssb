@@ -2,6 +2,7 @@ import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { textModel } from '../embed/model2vec'
+import { promptedSound } from '../voyage/patch'
 import { FACTORY_PATCHES, LAYER_VOLUME } from '../factory'
 import { waveAudioId, waveSoundSettings, type AkwfIndex } from '../akwf'
 import { splitTags } from '../tags'
@@ -29,7 +30,8 @@ const clone = <T>(x: T): T => JSON.parse(JSON.stringify(x))
 const patches: Patch[] = FACTORY_PATCHES.map((fp) => {
   const slots: (PatchSlot | null)[] = fp.slots.map((x) => {
     if (!x) return null
-    const src = soundFor(x.wave)
+    const src = typeof x.wave === 'string' ? soundFor(x.wave) : promptedSound(x.wave)
+    if (typeof x.wave !== 'string') sounds.set(src.id, src)
     const settings = { ...clone(src.settings), ...clone(x.settings ?? {}), mod: defaultMatrix(), vcos: [], midiNote: null }
     Object.assign(settings.mod.lfo1, x.lfo1)
     Object.assign(settings.mod.lfo2, x.lfo2)

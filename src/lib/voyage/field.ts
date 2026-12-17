@@ -95,7 +95,7 @@ export class Field {
    * ship has bobbed to, and a drifting rock near its open port is locked on (one at a time per port). Returns the
    * rocks caught this frame.
    */
-  step(dt: number, ports: Port[]): Rock[] {
+  step(dt: number, ports: Port[], lockPorts = ports): Rock[] {
     const caught: Rock[] = []
     for (const r of this.rocks) {
       r.angle += r.spin * dt
@@ -120,7 +120,9 @@ export class Field {
       if (r.beam >= 1) caught.push(r)
     }
     // lock-ons: the nearest drifting rock of each open, idle port
-    for (const p of ports) {
+    // Only the spiral follows the displayed camera. Automatic catches stay
+    // in the flight frame so an orbit cannot swap the sound of a VCO.
+    for (const p of lockPorts) {
       if (!p.open || this.beaming(p.vco)) continue
       let best: Rock | null = null
       let bestD = Infinity
@@ -132,9 +134,9 @@ export class Field {
           bestD = d
         }
       }
-      if (best) this.lock(best, ports)
+      if (best) this.lock(best, lockPorts)
     }
-    this.rocks = this.rocks.filter((r) => !caught.includes(r) && r.x > -0.4 && r.y > -0.6 && r.y < 1.6)
+    this.rocks = this.rocks.filter((r) => !caught.includes(r) && (r.beam >= 0 || (r.x > -0.4 && r.y > -0.6 && r.y < 1.6)))
     return caught
   }
 

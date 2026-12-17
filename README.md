@@ -85,8 +85,17 @@ Boards from before 0.14 move onto the tables once: every patch layer on an AKWF 
 wave (the same cycle, so the same sound), the waves leave the board except any you'd renamed, changed or starred, which
 stay as sounds of yours on their table at their wave, and the tables take the waves' place.
 
-**Built-in patches**: 127 of them, made of AKWF waves (each layer its wave's table, at that wave), installed right
-after the tables and tagged **factory** plus what they are (bass, lead, pad, keys, pluck, bell, mallet, strings,
+**VOYAGE** is the default patch on a new board. Existing boards keep their selection and gain VOYAGE at the end
+of the patch list. To start a drone, select VOYAGE, turn on **HLD** and play middle C once.
+On a fresh board, **Q** plays middle C. On an existing board, turn on keyboard PLAY in BOARD first if needed.
+Turn HLD off to release the drone.
+Its three VCOs start with stereo recordings made from separate Stable Audio 3 Small Music prompts in C, a warm pad,
+a pulsing bass drone and crystalline bells. Each plays immediately, with GRAIN at full length and no gap (bottom right).
+GROW is on for all three. Each VCO evolves from its own words and crossfades to a new take at its own pace. Until
+the default model is available, GROW uses SKETCH for subsequent takes. The original prompts are editable in the rack.
+
+**Built-in patches** include VOYAGE and 127 patches made of AKWF waves (each layer its wave's table, at that wave).
+The AKWF patches are tagged **factory** plus what they are (bass, lead, pad, keys, pluck, bell, mallet, strings,
 brass, winds, choir, organ, chip, fx, drone, texture) and how (vco, fm, ring, grain, sync, cloud, loop, lfo, wheel,
 velocity, aftertouch, mono, glide, …). There are the classic
 VCO workflows — detuned unison, octave and fifth stacks, sub oscillators, PWM by crossfading two pulse widths, FM and
@@ -183,10 +192,23 @@ A sound dragged over a tab opens it, and dropped there fills that slot.
     (bloom, and the halo on its neighbours), **TRAIL** (feedback) and **SPEED**, shared by that kind of pad in every VCO
     and kept by the page (not the patch). Off, or without WebGL2, the pads draw their pictures alone.
   - **VOYAGE** opens a full-screen instrument from the rack. Pick a decade on the timeline. New viewers start
-    aboard the 1980s **KT-86 NIGHT SHIFT**, a weathered freight tug with three cargo pods and twin drives.
-    VCO 1 plays the bow on the right, VCO 2 plays midships, and VCO 3 plays the stern on the left. Hover over
-    a section to see its eight pads and **GARDEN**. Drag to play, double-click to reset or right-click for settings.
-    The ship steadies while you play.
+    aboard the 1980s **KT-86 NIGHT SHIFT**, a weathered freight tug with three cargo pods and four drive bells.
+    VCO 1 plays the bow, VCO 2 plays midships and VCO 3 plays the stern. Hover over the hull to light up
+    the part under the pointer. The bottom caption identifies the part, its VCO and both control values.
+    **Left-drag** from anywhere on a part to play it. The drag starts at the current settings and stays
+    attached to that part as the ship turns. Double-click to reset. On NIGHT SHIFT, try Cargo 01 for pitch,
+    Cargo 02 for playback position and volume, and Cargo 03 for grain length and size.
+
+    **Right-drag** to orbit the ship. Drag sideways for a full 360° view or vertically to look over the decks
+    and under the keel. **Shift + right-drag** vertically or **scroll** to zoom around the pointer.
+    **HOME** or a double-click on empty sky restores the original angle and zoom. Camera changes leave
+    the ship's music-driven motion and automatic catches running. **STEADY** holds the current heading
+    and position while the lights and engines continue to respond.
+
+    All nine Blender models turn in 3D. VCO 1 and VCO 3 steer in opposite directions, and VCO 2 pushes
+    the ship into a climb on attacks. Bass lifts the bow and bright overtones bring it down. A sustained
+    drone takes the ship through slow, shallow turns. The audio can steer up to 8° to either side and
+    pitch the bow up or down by 4°. The ship banks gently into each turn and levels out between them.
 
     Each VCO's audio drives its own lights. Bass feeds the keel lamps and exhaust, mids light the decks, and
     treble catches the beacons. Attacks send reflections across the hull and push light into the passing clouds.
@@ -194,58 +216,23 @@ A sound dragged over a tab opens it, and dropped there fills that slot.
     move faster and soften towards the lens. They part around the hull and curl back through the engine wash.
     **FX** controls lighting, mist, lens flare and film grain. Without WebGL2 the hull stays playable as a still.
 
-    **PARTS** toggles the original animated drawings. On the 60s bow, the portholes control PERFORM, the
-    mandala spinner plays GRAIN, and the periscope adjusts the LFO. Drag the jelly dome for FILTER and REVERB,
-    the spiral horn for PITCH, the bubble jets for TEXTURE, the feelers for ECHO or the keel fin for TONE.
-    Each kind of part shows its pad the same way. Windows hold
-    the clip, the level as liquid and the playhead; rotors turn with the grain rate, their blades as wide as LENGTH;
-    swingers swing with the LFO; domes ripple with the reverb, tinted warm (low-pass) to icy (high-pass); funnels'
-    stripes run with the pitch (backwards, stopped) and puff smoke rings with the ring mod; vents bubble with SPRAY and
-    split into two colours with DETUNE; aerials ring once per echo, fading by the feedback; fins' stripes warm or cool
-    with the tilt, the middle band swelling with the mids. The GARDEN strip is the GARDEN pad without its circles:
-    the picked ring's steps as a row of lamps (its hits lit, the step playing bright, a bar sweeping on to the next), a
-    pip per ring and a seed lamp at the end, green while the garden grows; the word playing shows on hover; drag ←→ its STEPS and
-    ↑↓ its HITS, double-click for the next ring, right-click for its PROMPT and the rest. Every other part has two green
-    badges (on its corner while you're over it, always while on; or in its right-click settings), as the PLAY pads'
-    buttons below: the sprout is its **GROW**; the other turns on its **LFO** and opens its panel beside it (a right-click
-    turns it on or off). Each VCO's chip in the HUD has its **◀ GROW ☰ ▶**, as its bar in PLAY. The ship steadies
-    while you're at its controls.
-    Rocks drift by, each meant for one VCO (in its colours) and carrying a sound from the samples list as it's filtered.
-    One that passes near its VCO's tractor port is beamed in and becomes that VCO's wave, crossfaded into what's sounding (**XFADE**). A click on a rock
-    beams it in from anywhere. A port then rests for **GAP**; the magnet on a VCO's chip turns its beam off. A VCO
-    whose garden grows catches **pods** instead: its next clip, early. **FIELD** is how thick the field is, **FX** and
-    **TRAILS** how much light and film, **STEADY** stops the bob. The 60s **PARTS** sky has a screenprinted nebula, a
-    striped sun, oil-wheel blobs, parallax stars and rocks, rainbow poster outlines round the ship, beams and wakes
-    leaving hue-shifting trails, then a misregistered three-strip split, halftone, grain, gate weave and dust.
-    **PADS** (or Esc) goes back.
-    **COCKPIT** (beside STEADY) puts you in the pilot's seat: the era's cockpit round you, the same sky through its
-    windscreen (out of focus behind the glass), stars streaking past and the rocks coming at you. Every VCO's controls
-    are on the dash — its 15 pad axes and the garden's STEPS and HITS, 51 in all — built the way the era would have
-    built them: knobs, throttles, sliders, cranks and valve wheels to wind, chains to pull, a stick for PITCH, nixie or
-    flip digits for the garden, and patch leads you drag from jack to jack for the stepped ones (LFO RATE and ECHO time
-    on the tempo's divisions, GRAIN under SYNC). A control reads its pad, so one an LFO moves turns by itself. Its
-    screens show what the PLAY pads draw, its gauges the VCOs' levels; a rock meant for an open intake is beamed down
-    into that VCO's intake on the dash once it's near (or click it). Over it all: light shafts with dust turning in
-    them, film grain, scanlines, interference and the era's vignette and tint. The HUD gets out of the way — it comes
-    back with the pointer at the very top or bottom edge. Every decade has its own: the 50s' steam-age brass flight
-    deck (a mahogany switchboard of frayed leads overhead, pull-chains hanging in front of the glass, oxblood leather,
-    green televisors, valve wheels, steam off the sill pipe); the 60s' psychedelic eye (an almond windscreen in op-art
-    bands, lava-lamp sliders, flower consoles of jelly knobs round a petal wheel, mandalas and diamonds); the 70s'
-    walnut and harvest-gold hauler (chicken-head selectors overhead, amber CRTs, chrome T-handle throttles, a hi-fi
-    tuning dial for POS), the 80s' industrial wheelhouse (a pressure window, worn metal consoles, a live green CRT
-    waveform and a spectrum display per VCO), the 90s' candy-and-chrome bubble (see-through plastic pods over circuit boards, chrome selectors), the
-    00s' jelly pod (gel everything, a ball-chain pull, a lime orb of knobs round a round screen, a wet floor); the 10s'
-    flat cards with 45° long shadows; the 20s' frosted-glass cards under an aurora; and the 30s' steel and carbon
-    (guarded toggles, a throttle quadrant, a side-stick, Earth's limb under the glass).
-    **EXTERIOR** goes back outside.
-    **A ship for every decade**. The timeline over the caption (or ‹ ›) picks the 50s'
-    steam-age atomic saucer (riveted iron and brass, copper pipes, green-glowing portholes, a three-pane bridge,
-    steam), the 60s' psychedelic eye-ship (op-art candy lacquer, an almond eye for a bridge, mandalas, diamonds,
-    daisies), the 70s' weathered industrial hauler (painted plating, stencilled cargo containers, an amber-lit wedge
-    bridge, heat-stained nozzles), the 80s' freight tug, the 90s' chrome and candy-plastic cruiser, the 00s' jelly pod,
-    the 10s' passenger liner, the 20s' frosted-glass nomad and the 30s' stainless deep-space ship. The exterior uses
-    local WebP artwork with TWGL and WebGL2 shaders for the lighting, sky and atmosphere. In **PARTS**, each
-    decade has its own illustration style, from 50s pulp print to the 80s' neon wedge over a synthwave grid.
+    **Shift-click** a part to open its settings. Choose **GROW** to let the garden move that control or
+    **LFO** to automate it. Dragging an automated part moves its LFO centre. On a **GARDEN** part,
+    drag horizontally to change **STEPS** and vertically to change **HITS**. Double-click to cycle
+    through rings or Shift-click to edit the prompt. Each VCO also has **◀ GROW ☰ ▶** above the ship.
+
+    Six different Blender asteroids tumble past the hull. Light from each VCO catches their ridges and
+    crater walls. Gold seams mark garden pods. Other rocks carry sounds from the filtered samples list.
+    A rock passing near its VCO's tractor port
+    beams in automatically. Click a rock to bring it in from farther away. **XFADE** sets the crossfade
+    time and **GAP** sets the delay before the port can catch another rock. The magnet button toggles each
+    VCO's beam. Growing VCOs catch **pods** that bring in the garden's next clip early. **FIELD** adjusts
+    rock density, **TRAILS** sets how long light lingers and **STEADY** stops the ship bobbing.
+
+    Use the timeline or ‹ › to choose one of nine ships, from the 1950s atomic saucer to the 2030s
+    stainless orbiter. The [Blender models](scripts/voyage/README.md) use Cycles for lighting, reflections and
+    shadows. During playback, WebGL2 uses their surface normals and depth to light the hulls from the VCOs,
+    focus the lens and align each exhaust trail with its engine. **PADS** or Esc returns to PLAY.
   It's the same settings as the knobs (GRAIN, LENGTH, BACK, RING, filter, reverb, PITCH / FINE, SPRAY, DETUNE, delay,
   EQ): PLAY again shows them.
 - Each list has one bar: its tag filter (a drop-down), a description field, **≈ SIMILAR**, card size and **CARDS** /
@@ -335,12 +322,11 @@ The Stable Audio models are under the Stability AI Community License. MusicGen i
 worker; loading it unloads the helper's model, and the reverse (one at a time), and a stopped MusicGen clip loads it
 again. Its weights are for non-commercial use.
 
-**First start on the web**: a hyperspace splash. Stars race at you, the view pulls back out of the windscreen into
-the 1980s cockpit, and a HUD reads *PREPARING FOR THE JUMP TO HYPERSPACE* over a meter counting down Stable Audio 3
+**First start on the web**: a hyperspace splash. Stars race at you, the view pulls back to reveal
+the Night Shift freighter against a nebula, and a HUD reads *PREPARING FOR THE JUMP TO HYPERSPACE* over a meter counting down Stable Audio 3
 Small Music's download (it downloads and loads by itself; a dropped connection tries again). **ENGAGE HYPERSPACE** in
-the middle is the click the browser needs before it plays sound: once it's pressed and the model is ready, it jumps —
-a new patch, *Hyperspace*, of three VCOs made from three prompts in C (a pad, a bass drone, bells), each growing in its
-own words, with HOLD on and middle C held — and SSB opens playing it. **SKIP INTRO** leaves at once. It shows once;
+the middle is the click the browser needs before it plays sound. SSB opens on the built-in **VOYAGE** patch with
+HLD on and middle C held, even if the model is still loading. **SKIP INTRO** leaves at once. It shows once.
 `?intro` in the URL shows it again.
 
 In a **browser tab** two models run, in the page: **Stable Audio 3 Small Music** (the default there) and MusicGen Small.
@@ -440,13 +426,12 @@ which pauses its growth (the clip playing loops on), and **💾**, which saves t
   centre). It's drawn as part of the picture: a comet gliding round the shape in the pad's colour, its tail behind it,
   throwing off sparks, a soft ripple where a snapping pad's setting steps (the settings still snap where the pad snaps:
   the LFO pad's tempo divisions, the echo's, a scale's notes). Left alone, that's all a pad shows: its crosshair, path,
-  centre and bright buttons fade out, and come back under the pointer, while you drag and while its panel is open (on
-  the ship, each part an LFO moves gets the comet too, its marker and badges fading the same way); dragging the pad (where
-  no fader is, panel open or not) moves the centre. Past an edge it's held at the edge, so a big AMP squares off. **×**
+  centre and bright buttons fade out, and come back under the pointer, while you drag and while its panel is open.
+  Dragging the pad anywhere clear of a fader moves the centre. Past an edge it's held at the edge, so a big AMP squares off. **×**
   closes the panel and the LFO keeps running; **OFF** turns it off and closes it (or right-click the button: a right-click turns it on or off, without the panel), leaving
   the pad at its centre. Its moves are heard by both engines but aren't edits: they don't mark the patch edited, save
   or make undo steps (the faders and the centre are, and are kept with the patch).
-- **The pads grow too**: each pad's **GROW** button (🌱, left of the LFO's; on the ship, a sprout badge) turns it on: at
+- **The pads grow too**: each pad's **GROW** button (🌱, left of the LFO's in PLAY, in the part settings in VOYAGE) turns it on: at
   each new clip that pad (with its LFO on, the LFO's centre) steps somewhere new — its x and y — a seeded walk of up to PAD STEP (the GARDEN pad's ⚙) from
   where it is, so the same seed and step move it the same way. The move starts OFFSET loops after the clip comes in
   (wrapped to land before the next one; OFFSET 0: with it) and glides over XFADE, as the clips crossfade. They're the

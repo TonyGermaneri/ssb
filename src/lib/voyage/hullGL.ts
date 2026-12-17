@@ -1,48 +1,83 @@
+import { unpackMesh } from './picking'
 import { createProgramInfo, createTexture, setUniforms } from 'twgl.js'
-import { FLEET, HEIGHT, WIDTH } from './fleet'
+import { HEIGHT, WIDTH, type Miniature } from './fleet'
+import { CAMERAS, DISTANCE, type Rig } from './rig'
 import { rgb } from './ship'
 import type { VoyageSignal } from './signal'
+import vertex from './hull.vert?raw'
 import fragment from './hull.frag?raw'
+import emitVertex from './emission.vert?raw'
+import emitFragment from './emission.frag?raw'
+import light from './light.glsl?raw'
 
-// Room for engine plumes at the left and lens glow beyond all four edges.
-export const FRAME = { x: -150, y: -25, w: WIDTH + 200, h: HEIGHT + 50 }
+// Include the swept bow, masts and engine wash at full pitch and yaw.
+export const FRAME = { x: -170, y: -104, w: WIDTH + 340, h: HEIGHT + 208 }
+const shared = (shader: string) => shader.replace('#include "light.glsl"', light)
 
-const vertex = `#version 300 es
-out vec2 pos;
-uniform vec4 frame;
-void main() {
-  vec2 corner = vec2(gl_VertexID == 1 ? 2. : 0., gl_VertexID == 2 ? 2. : 0.);
-  gl_Position = vec4(corner * 2. - 1., 0., 1.);
-  pos = frame.xy + vec2(corner.x, 1.-corner.y) * frame.zw;
-}`
-
-/** One program and one resident plate across all decade changes. */
+/** One indexed hull, then one instanced draw for all the navigation lights
+ * and drive plumes. Both passes use the same perspective and depth buffer. */
 export function createHull(canvas: HTMLCanvasElement) {
-  const gl = canvas.getContext('webgl2', { alpha: true, premultipliedAlpha: true, antialias: false, depth: false })
+  const gl = canvas.getContext('webgl2', { alpha: true, premultipliedAlpha: true, antialias: true, depth: true })
   if (!gl) return null
-  const program = createProgramInfo(gl, [vertex, fragment])
-  if (!program) return null
-  gl.useProgram(program.program)
+  const hull = createProgramInfo(gl, [vertex, shared(fragment)])
+  const lights = createProgramInfo(gl, [emitVertex, shared(emitFragment)])
+  if (!hull || !lights) return null
+  const vao = gl.createVertexArray()
+  const vbo = gl.createBuffer()
+  const tags = gl.createBuffer()
+  const ibo = gl.createBuffer()
+  gl.bindVertexArray(vao)
+  gl.bindBuffer(gl.ARRAY_BUFFER, vbo)
+  gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, ibo)
+  gl.enableVertexAttribArray(0)
+  gl.vertexAttribPointer(0, 3, gl.SHORT, false, 8, 0)
+  gl.enableVertexAttribArray(1)
+  gl.vertexAttribPointer(1, 1, gl.UNSIGNED_SHORT, false, 8, 6)
+  gl.bindBuffer(gl.ARRAY_BUFFER, tags)
+  gl.enableVertexAttribArray(2)
+  gl.vertexAttribPointer(2, 1, gl.UNSIGNED_BYTE, false, 1, 0)
+  gl.bindVertexArray(null)
+  gl.enable(gl.DEPTH_TEST)
+  gl.blendFuncSeparate(gl.ONE, gl.ONE, gl.ONE, gl.ONE_MINUS_SRC_ALPHA)
   const bands = new Float32Array(12)
   const level = new Float32Array(3)
   const beam = new Float32Array(3)
   const frame = [FRAME.x, FRAME.y, FRAME.w, FRAME.h]
-  let plate: WebGLTexture | null = null
+  const camera = CAMERAS.flatMap((m) => Array.from(m))
+  const textures: WebGLTexture[] = []
+  const idle = new Float32Array(4)
+  let count = 0
   return {
-    load(id: string, image: HTMLImageElement) {
-      gl.deleteTexture(plate)
-      plate = createTexture(gl, { src: image, wrap: gl.CLAMP_TO_EDGE, min: gl.LINEAR_MIPMAP_LINEAR, mag: gl.LINEAR })
-      const model = FLEET[id]
-      const nozzle = new Float32Array(9)
-      nozzle.set(model.engines.flat())
-      setUniforms(program, {
-        plate, frame, size: [WIDTH, HEIGHT], nozzle,
-        lamp: model.sections.flatMap(([top, main, keel]) => [...top, ...main, ...keel]),
-        tint: model.lights.flatMap(rgb),
-      })
+    load(model: Miniature, mesh: ArrayBuffer, images: HTMLImageElement[]) {
+      const { vertices, indices, parts } = unpackMesh(mesh)
+      count = indices.length
+      gl.bindVertexArray(vao)
+      gl.bindBuffer(gl.ARRAY_BUFFER, vbo)
+      gl.bufferData(gl.ARRAY_BUFFER, vertices, gl.STATIC_DRAW)
+      gl.bindBuffer(gl.ARRAY_BUFFER, tags)
+      gl.bufferData(gl.ARRAY_BUFFER, parts, gl.STATIC_DRAW)
+      gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, indices, gl.STATIC_DRAW)
+      gl.bindVertexArray(null)
+      for (const t of textures) gl.deleteTexture(t)
+      textures.length = 0
+      for (const [i, src] of images.entries()) {
+        const map = i % 2 === 1
+        textures.push(createTexture(gl, {
+          src, wrap: gl.CLAMP_TO_EDGE, min: map ? gl.LINEAR : gl.LINEAR_MIPMAP_LINEAR,
+          mag: gl.LINEAR, auto: !map, colorspaceConversion: gl.NONE,
+        }))
+      }
+      const common = { tint: model.lights.flatMap(rgb), frame, distanceToShip: DISTANCE }
+      const maps = Object.fromEntries(textures.map((texture, i) => [
+        (i % 2 ? 'map' : 'film') + Math.floor(i/2), texture,
+      ]))
+      gl.useProgram(hull.program)
+      setUniforms(hull, { ...common, ...maps, camera, gate: model.views.flat(), size: [WIDTH, HEIGHT] })
+      gl.useProgram(lights.program)
+      setUniforms(lights, common)
     },
-    draw(time: number, signals: VoyageSignal[], beaming: boolean[], fx: number) {
-      if (!plate || gl.isContextLost()) return
+    draw(time: number, signals: VoyageSignal[], beaming: boolean[], fx: number, lens: number, rig: Rig, selection: Float32Array = idle) {
+      if (!count || gl.isContextLost()) return
       for (let i = 0; i < 3; i++) {
         const v = signals[i]
         bands[4*i] = v.bass
@@ -52,13 +87,30 @@ export function createHull(canvas: HTMLCanvasElement) {
         level[i] = v.level
         beam[i] = Number(beaming[i])
       }
+      const common = { bands, level, beam, time, fx, lamp: rig.lamps }
       gl.viewport(0, 0, gl.drawingBufferWidth, gl.drawingBufferHeight)
-      setUniforms(program, { bands, level, beam, time, fx })
-      gl.drawArrays(gl.TRIANGLES, 0, 3)
+      gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT)
+      gl.useProgram(hull.program)
+      setUniforms(hull, { ...common, selection, view: rig.view, projection: rig.gate, lens, weights: rig.weights })
+      gl.bindVertexArray(vao)
+      gl.drawElements(gl.TRIANGLES, count, gl.UNSIGNED_INT, 0)
+      gl.bindVertexArray(null)
+      gl.useProgram(lights.program)
+      setUniforms(lights, { ...common, nozzle: rig.jets, axis: rig.axes })
+      gl.enable(gl.BLEND)
+      gl.depthMask(false)
+      gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, 9 + rig.model.jets.length)
+      gl.depthMask(true)
+      gl.disable(gl.BLEND)
     },
     dispose() {
-      gl.deleteTexture(plate)
-      gl.deleteProgram(program.program)
+      for (const t of textures) gl.deleteTexture(t)
+      gl.deleteBuffer(tags)
+      gl.deleteBuffer(vbo)
+      gl.deleteBuffer(ibo)
+      gl.deleteVertexArray(vao)
+      gl.deleteProgram(hull.program)
+      gl.deleteProgram(lights.program)
       gl.getExtension('WEBGL_lose_context')?.loseContext()
     },
   }

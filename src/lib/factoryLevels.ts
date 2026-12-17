@@ -4,6 +4,7 @@
  * by hand.
  */
 export const FACTORY_LEVELS: Record<string, number> = {
+  voyage: -16.1,
   'poly-saw': -21.2,
   'pure-sine': -17.7,
   'fm-piano': -16,

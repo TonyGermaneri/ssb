@@ -1,42 +1,109 @@
+import { readFileSync } from 'node:fs'
+import { gunzipSync } from 'node:zlib'
 import { describe, expect, it } from 'vitest'
-import { ERAS } from './eras'
-import { FLEET, filmEra, HEIGHT, plateOf, UNIT, WIDTH } from './fleet'
-import { SHIP_BOX } from './ship'
+import { PAD_IDS } from '../play/padControl'
+import { ERAS, eraOf, HEIGHT, meshOf, plateOf, surfaceOf, WIDTH } from './fleet'
+import { CAMERAS, EXPOSURES, project, Rig } from './rig'
+import { FRAME } from './hullGL'
+import { TURN } from './projections'
+import { unpackMesh } from './picking'
 import { VoyageSignal } from './signal'
 
+it('offers one exterior per decade and defaults to Night Shift', () => {
+  expect(ERAS.map((e) => e.id)).toEqual(['1950', '1960', '1970', '1980', '1990', '2000', '2010', '2020', '2030'])
+  expect(eraOf('').title).toBe('KT-86 NIGHT SHIFT')
+})
+
 describe.each(ERAS)('cinematic $label hull', (era) => {
-  const film = filmEra(era)
-  const model = FLEET[era.id]
-  it('has a plate, emitters and beam coordinates in the same frame', () => {
-    expect(plateOf(era.id)).toContain(era.id)
-    expect(model.engines.length).toBeGreaterThan(0)
-    expect(model.engines.length).toBeLessThanOrEqual(3)
-    for (const [x, y, radius] of model.engines) {
-      expect(x).toBeGreaterThan(0)
-      expect(x).toBeLessThan(40)
-      expect(radius).toBeGreaterThan(0)
-      expect(y).toBeGreaterThan(radius)
-      expect(y + radius).toBeLessThan(HEIGHT)
-    }
-    for (const { vco, x, y } of film.ports) {
-      const [bx, by] = model.sections[vco][0]
-      expect(x / UNIT + WIDTH / 2).toBeCloseTo(bx)
-      expect((y + 20) / UNIT + HEIGHT / 2).toBeCloseTo(by)
+  it.each(EXPOSURES)('pairs each film with a half-resolution normal and depth map (%s)', suffix => {
+    const name = era.id + suffix
+    expect(plateOf(name)).toContain(name)
+    expect(surfaceOf(name)).toContain(name)
+    const webp = readFileSync(new URL(`../../assets/voyage/${name}.webp`, import.meta.url))
+    const png = readFileSync(new URL(`../../assets/voyage/${name}.png`, import.meta.url))
+    // Extended WebP stores width and height minus one, as 24-bit little-endian integers.
+    expect(webp.toString('ascii', 12, 16)).toBe('VP8X')
+    expect(webp[20] & 0x10).toBeTruthy()
+    expect(png.toString('ascii', 12, 16)).toBe('IHDR')
+    const w = png.readUInt32BE(16)
+    const h = png.readUInt32BE(20)
+    expect([png[24], png[25]]).toEqual([8, 2]) // 8-bit RGB, no alpha
+    expect(w * 4).toBe(h * 9)
+    expect([webp.readUIntLE(24, 3) + 1, webp.readUIntLE(27, 3) + 1]).toEqual([w * 2, h * 2])
+  })
+
+  it('registers the film cameras to the indexed mesh', () => {
+    expect(meshOf(era.id)).toContain(era.id)
+    expect(era.views).toHaveLength(EXPOSURES.length)
+    const data = gunzipSync(readFileSync(new URL(`../../assets/voyage/${era.id}.bin`, import.meta.url)))
+    const { vertices, indices } = unpackMesh(Uint8Array.from(data).buffer)
+    expect(indices.length).toBeGreaterThan(0)
+    expect(indices.every(i => i < vertices.length / 8)).toBe(true)
+    const points = new Int16Array(vertices.buffer, vertices.byteOffset, vertices.length / 2)
+    for (const [i, gate] of era.views.entries()) {
+      let left = Infinity, top = Infinity, right = -Infinity, bottom = -Infinity
+      for (let j = 0; j < points.length; j += 4) {
+        const [u,v] = project(CAMERAS[i], gate, [points[j]/64, points[j+1]/64, points[j+2]/64])
+        left = Math.min(u,left)
+        right = Math.max(u,right)
+        top = Math.min(v,top)
+        bottom = Math.max(v,bottom)
+      }
+      // Each Blender exposure is centred on the frame with a small safety margin.
+      expect(Math.abs(left + right - WIDTH)).toBeLessThan(2)
+      expect(Math.abs(top + bottom - HEIGHT)).toBeLessThan(2)
+      expect(Math.min(left,top)).toBeGreaterThan(0)
     }
   })
-  it('keeps the same 27 controls playable without overlapping', () => {
-    expect(film.parts.map((p) => p.id)).toEqual(era.parts.map((p) => p.id))
-    const { x, y, w, h } = SHIP_BOX
-    for (const p of film.parts) {
-      const [l, t, r, b] = p.rect
-      expect(l >= x && r <= x+w && t >= y && b <= y+h).toBe(true)
-      expect(r - l).toBeGreaterThanOrEqual(90)
-      expect(b - t).toBeGreaterThanOrEqual(56)
-      for (const q of film.parts) {
-        if (q === p) continue
-        const [a, c, d, e] = q.rect
-        expect(l < d && r > a && t < e && b > c, p.id + ' × ' + q.id).toBe(false)
+
+  it('keeps three beam targets and the engine bells in frame through a turn', () => {
+    const rig = new Rig(era)
+    expect(era.lamps).toHaveLength(3)
+    expect(era.jets.length).toBeGreaterThan(0)
+    expect(era.jets.length).toBeLessThanOrEqual(4)
+    for (const yaw of [0, -TURN, TURN]) {
+      for (const pitch of [0, -.166, .166]) {
+        rig.update({ yaw, pitch, roll: pitch * .75 })
+        const d = rig.deck
+        expect(d[0]*d[4] - d[1]*d[3]).toBeGreaterThan(.42)
+        for (let i = 0; i < 27; i += 3) {
+          expect(rig.lamps[i]).toBeGreaterThan(FRAME.x)
+          expect(rig.lamps[i]).toBeLessThan(FRAME.x + FRAME.w)
+          expect(rig.lamps[i+1]).toBeGreaterThan(FRAME.y)
+          expect(rig.lamps[i+1]).toBeLessThan(FRAME.y + FRAME.h)
+        }
+        for (let i = 0; i < era.jets.length; i++) {
+          const [x,y,r,depth] = rig.jets.slice(i*4, i*4+4)
+          expect(x - r).toBeGreaterThan(FRAME.x)
+          expect(y - r).toBeGreaterThan(FRAME.y)
+          expect(y + r).toBeLessThan(FRAME.y + FRAME.h)
+          expect(r).toBeGreaterThan(0)
+          expect(Math.abs(depth)).toBeLessThan(400)
+          const [dx, dy] = rig.axes.slice(i*3, i*3+2)
+          expect(Math.hypot(dx,dy)).toBeCloseTo(1)
+          expect(dx).toBeLessThan(0)
+        }
       }
+    }
+  })
+  it('binds every triangle to one named instrument part', () => {
+    expect(era.parts).toHaveLength(27)
+    expect(new Set(era.parts.map((p) => p.id)).size).toBe(27)
+    for (const vco of [0, 1, 2]) {
+      expect(era.parts.filter((p) => p.vco === vco).map((p) => p.kind).sort()).toEqual([...PAD_IDS, 'garden'].sort())
+    }
+    const data = gunzipSync(readFileSync(new URL(`../../assets/voyage/${era.id}.bin`, import.meta.url)))
+    const { parts, indices } = unpackMesh(Uint8Array.from(data).buffer)
+    const tags = new Set(parts)
+    expect(tags.size).toBe(27)
+    for (const [i, p] of era.parts.entries()) {
+      expect(p.name).toBeTruthy()
+      expect(p.index).toBe(i+1)
+      expect(tags.has(p.index)).toBe(true)
+    }
+    for (let j = 0; j < indices.length; j += 3) {
+      const id = parts[indices[j]]
+      if (parts[indices[j+1]] !== id || parts[indices[j+2]] !== id) throw new Error('Mixed assembly triangle')
     }
   })
 })

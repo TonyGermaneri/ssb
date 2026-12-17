@@ -2,8 +2,6 @@ import { fft } from '../semantic/timbre'
 
 const N = 512
 const hann = Float32Array.from({ length: N }, (_, i) => 0.5 - 0.5 * Math.cos(2 * Math.PI * i / (N - 1)))
-// Every FFT bin contributes, including the harmonics between log display columns.
-const columns = Uint8Array.from({ length: N / 2 + 1 }, (_, k) => Math.floor(Math.log2(1 + k / 4) * 32 / Math.log2(1 + N / 8)))
 
 /**
  * One VCO's lights. The plugin supplies scope blocks at ~30 Hz, independently
@@ -12,7 +10,6 @@ const columns = Uint8Array.from({ length: N / 2 + 1 }, (_, k) => Math.floor(Math
  */
 export class VoyageSignal {
   readonly wave = new Uint8Array(128).fill(128)
-  readonly spectrum = new Float32Array(32)
   private readonly re = new Float32Array(N)
   private readonly im = new Float32Array(N)
   level = 0
@@ -30,18 +27,14 @@ export class VoyageSignal {
       this.source = id
       this.sequence = 0
       this.level = this.bass = this.middle = this.treble = this.previous = this.attack = 0
-      this.spectrum.fill(0)
       this.wave.fill(128)
     }
-    const { re, im, wave, spectrum, target } = this
+    const { re, im, wave, target } = this
     this.attack *= Math.exp(-dt / 0.14)
     if (sequence <= 0) {
       target.fill(0)
       this.previous = 0
-      if (this.sequence) {
-        wave.fill(128)
-        spectrum.fill(0)
-      }
+      if (this.sequence) wave.fill(128)
       this.sequence = 0
     } else if (sequence !== this.sequence) {
       this.sequence = sequence
@@ -54,15 +47,12 @@ export class VoyageSignal {
       }
       im.fill(0)
       fft(re, im)
-      spectrum.fill(0)
       target.fill(0)
       for (let k = 1; k <= N / 2; k++) {
         const hz = k * rate / N
         const band = hz < 270 ? 1 : hz < 3200 ? 2 : 3
         const amplitude = Math.sqrt(re[k]*re[k] + im[k]*im[k]) * 4 / N
         const strength = Math.max(0, Math.min(1, 1 + Math.log10(amplitude + 1e-6) / 3))
-        const column = Math.min(31, columns[k])
-        spectrum[column] = Math.max(spectrum[column], strength)
         target[band] = Math.max(target[band], strength)
       }
       const rms = Math.sqrt(power / N)
